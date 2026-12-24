@@ -1,6 +1,6 @@
 # 3B Paketleme — Konteyner Yerleşim Optimizasyonu
 
-Sürüm: **2026.12.24.22.50**
+Sürüm: **2026.12.24.23.07**
 
 Kutu, silindir veya boru konteyner içine kutu, silindir, küre, koni ve boru parçalar yerleştirir. Türkçe arayüz, bağımlılıksız WebGL 3B görünümü, parça başına dönüş ve kütle ayarı, yerleşim planı, CSV ve JSON aktarımı içerir. Ölçüler **mm**, kütleler **kg/adet** cinsindendir.
 
@@ -46,22 +46,19 @@ Hesaplamayı etkileyen her değişiklik eski sonucu temizler; ad ve renk değiş
 
 Kullanılan hacim = konteyner kesit alanı × yığın yüksekliği (Z yukarıdır). Tüm parçalar yerleştiğinde gösterilen **kuramsal alt sınır**, yığının inemeyeceği yüksekliktir; ulaşılması mümkün olmayabilir.
 
-## İki yerleştirme yöntemi
+## Yerleştirme yöntemleri
 
-Yöntem girdilere göre kendiliğinden seçilir ve arayüzde yazar.
+Yöntem girdilere göre kendiliğinden seçilir.
 
-**Kesin yöntem** — kutu konteyner ve yalnızca eksen hizalı kutular. Izgara kullanmaz, ölçüleri yuvarlamaz. Tam sığması gereken yük tam sığar.
+**Kesin kutu yöntemi** — kutu konteyner ve yalnızca eksen hizalı kutular. Izgara kullanmaz, ölçüleri yuvarlamaz.
 
-**Voksel yöntemi** — eğri şekiller, eğri konteynerler ve serbest dönüş. Temkinlidir:
+**Temas yöntemi** — diğer tüm durumlar. Izgara kullanmaz. Parçaları duvara, birbirine ve boru deliğine gerçek temas noktalarında yanaştırır; oturma yüksekliğini gerçek şekilden hesaplar. Tam ölçüsünde sığan parça sığar: aynı çaptaki borunun içindeki silindir veya silindir kabı dolduran disk gibi. Yatık veya eğik duran borunun içi dolu sayılır.
 
-- Katıyla kesişebilecek her hücre dolu sayılır; konteyner hücresi ancak tamamı içerideyse kullanılır. Parçalar birbirine girmez, dışarı taşmaz.
-- Karşılığında gerçekte sığabilecek bir parça yerleşmeyebilir. Etki, eğik ve eğri yüzeylerde ve parça konteynerin iç çapına yakınken belirgindir; daha küçük hücre bunu azaltır, hesabı uzatır.
-- Otomatik çözünürlük, parça ve konteyner ölçülerini en az yuvarlayan hücreyi seçer.
-- Yerleşimden sonra parçalar, ızgara yuvarlamasından kalan düşey boşluğu kapatacak kadar indirilir.
+**Voksel yöntemi** — temas yöntemiyle yarışır, iyi olan sonuç gösterilir. Katıyla kesişebilecek her hücreyi dolu sayar; parçalar çakışmaz ama eğri yüzeylerde yer kaybeder. Buna karşılık temas noktası olmayan konumları da dener. Otomatik çözünürlük, ölçüleri en az yuvarlayan hücreyi seçer.
 
-Serbest dönüşlü kutularda sürenin bir bölümü kesin yönteme ayrılır ve iki yöntemin iyisi alınır. Serbest dönüş sürekli bir açı araması değil, örneklenmiş açılardır.
+Süreli aramada her yöntem önce kendi payını kullanır, kalan süre en iyi sonucu verene ayrılır. Serbest dönüş sürekli bir açı araması değildir: örneklenmiş açılar ve konteyner köşegenleri denenir.
 
-**Boşluk** parçalar arasındadır, duvarlara uygulanmaz. Voksel yönteminde hücreye yukarı yuvarlanır.
+**Boşluk** parçalar arasındadır, duvarlara uygulanmaz. Yalnızca voksel yönteminde hücreye yukarı yuvarlanır.
 
 **Alttan destek** her parçanın tabanının en az seçilen oranda zemine veya başka parçaya oturmasını şart koşar ve kendi başına durmayan eğik yönelimleri eler. Boşluk seçiliyse araya takoz konduğu varsayılır. Devrilme, ezilme, yük dayanımı, sürtünme ve parçanın yerine sokulabileceği yol modellenmez.
 
@@ -69,7 +66,7 @@ Serbest dönüşlü kutularda sürenin bir bölümü kesin yönteme ayrılır ve
 
 Birkaç hazır sıralamayla başlar; ardından sıra ve yönelim değişiklikleriyle (takas, taşıma, ters çevirme, parça veya tür bazında çevirme) sürer. Azalan olasılıkla kötü adım da kabul edilir, en iyi çözüm daima korunur. Aynı dizi iki kez denenmez; komşuluk tükenince rastgele yeni bir noktadan devam edilir.
 
-Süreli aramada işlemci çekirdeğine göre en çok 4 Web Worker farklı tohumlarla paralel çalışır. Süreye bağlı olduğu için sonuç bilgisayardan bilgisayara değişebilir. **Kapalı — tek geçiş** her zaman aynı sonucu verir. Küresel optimum garantisi yoktur.
+Süreli aramada işlemci çekirdeğine göre en çok 4 Web Worker farklı tohumlarla paralel çalışır. Süreye bağlı olduğu için sonuç bilgisayardan bilgisayara değişebilir. **Kapalı — tek geçiş** her zaman aynı sonucu verir; yüzlerce eğri veya eğik parçada 10 saniyeyi aşabilir. Küresel optimum garantisi yoktur.
 
 Sınırlar: 200 parça türü, toplam 2000 adet, 4 milyon ızgara hücresi, 16 milyon maske hücresi.
 
@@ -88,7 +85,7 @@ Proje tarayıcıda saklanır. Açılan JSON tümüyle doğrulanır (en fazla 1 M
 | `index.html`, `styles.css` | Sayfa yapısı ve görünüm |
 | `app.js` | Durum, geri alma, girdiler, worker yönetimi, sonuçlar |
 | `view3d.js` | WebGL görünümü, kamera, parça seçimi |
-| `packing-core.js` | Geometri, iki yerleştirici, arama, proje modeli; tarayıcıdan bağımsız |
+| `packing-core.js` | Geometri, üç yerleştirici, arama, proje modeli; tarayıcıdan bağımsız |
 | `serve.mjs`, `Baslat.command` | Yerel sunucu ve Mac başlatıcısı |
 | `tests/` | Motor ve sunucu testleri |
 
@@ -98,4 +95,4 @@ Betikler ES modülü değildir; `index.html` sunucusuz da (`file://`) açılabil
 node --test tests/*
 ```
 
-Testler; bağımsız ayırıcı eksen yöntemiyle kutu çakışmalarını, beş şeklin örneklenen noktalarının maske kapsamını, eğri konteynerleri, rastgele yüklerde açıklık ve destek şartını, alt sınırı, arama davranışını, eski dosya dönüşümünü ve sunucuyu kapsar.
+Testler; bağımsız ayırıcı eksen yöntemiyle kutu çakışmalarını, beş şeklin örneklenen noktalarının maske kapsamını, eğri konteynerleri, tam ölçüsünde sığan eğri yükleri, yüzey noktası örneklemesiyle çakışma ve taşmayı, rastgele yüklerde açıklık ve destek şartını, alt sınırı, arama davranışını, eski dosya dönüşümünü ve sunucuyu kapsar.

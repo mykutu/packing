@@ -747,6 +747,386 @@ function packExact(prob, seq, deadline = Infinity){
 }
 
 /* ============================================================
+   TEMAS YERLEŞTİRİCİSİ
+   Izgara kullanmaz; eğri ve eğik şekiller gerçek geometrileriyle yanaşır.
+   Üstten bakışta iki parça, izdüşümlerinin Minkowski farkının sınırında temas
+   eder. Aday konumlar bu sınırların birbirleriyle ve konteynerle kesişimidir;
+   her adayda parça düşeyde boş kalan en alçak yüksekliğe oturur.
+   ============================================================ */
+const cross2 = (o, a, b) => (a[0]-o[0])*(b[1]-o[1]) - (a[1]-o[1])*(b[0]-o[0]);
+function hull(points){                                // saat yönünün tersine dışbükey zarf
+  const s = points.slice().sort((a,b) => a[0]-b[0] || a[1]-b[1]);
+  const half = list => {
+    const h = [];
+    for (const p of list){ while (h.length > 1 && cross2(h[h.length-2], h[h.length-1], p) <= 1e-9) h.pop(); h.push(p); }
+    h.pop(); return h;
+  };
+  const same = s.every(p => Math.hypot(p[0]-s[0][0], p[1]-s[0][1]) < 1e-9);
+  return same ? [s[0]] : [...half(s), ...half(s.reverse())];
+}
+
+/* Üstten izdüşüm: dışbükey çokgen + yuvarlatma yarıçapı. Eğik dönel şekillerde
+   çokgen dıştan teğettir; gerçeğinden asla küçük değildir.                     */
+function footprint(shape, p, R){
+  if (shape === "sphere") return { pts:[[0,0]], r:p[0]/2 };
+  if (shape === "box"){
+    const v = [];
+    for (const a of [-1,1]) for (const b of [-1,1]) for (const c of [-1,1])
+      v.push([0,1].map(i => (R[i][0]*a*p[0] + R[i][1]*b*p[1] + R[i][2]*c*p[2])/2));
+    return { pts:hull(v), r:0 };
+  }
+  const ax = R[0][2], ay = R[1][2];
+  if (Math.hypot(ax, ay) < 1e-9) return { pts:[[0,0]], r:p[0]/2 };
+  const h = bbox(shape, p)[2]/2, r = p[0]/2;
+  if (Math.abs(R[2][2]) < 1e-9){
+    const at = (s, t) => [ax*s - ay*t, ay*s + ax*t];
+    return { pts:hull(shape === "cone" ? [at(h,0), at(-h,r), at(-h,-r)] : [at(h,r), at(h,-r), at(-h,r), at(-h,-r)]), r:0 };
+  }
+  const N = 16, t0 = Math.atan2(ay, ax);
+  const lines = Array.from({ length:N }, (_, k) => {
+    const c = Math.cos(t0+k*TAU/N), s = Math.sin(t0+k*TAU/N);
+    return [c, s, extent(shape, p, [0,1,2].map(i => c*R[0][i] + s*R[1][i]))[1]];
+  });
+  return { pts:hull(lines.map(([c1,s1,h1], k) => {
+    const [c2,s2,h2] = lines[(k+1)%N], d = c1*s2-s1*c2;
+    return [(h1*s2-h2*s1)/d, (h2*c1-h1*c2)/d];
+  })), r:0 };
+}
+
+// Dünya yönü v için katının en uç noktası (boru dolu silindir sayılır; küre yarıçapı ayrı eklenir)
+function supportPoint(shape, p, R, v){
+  const l = [0,1,2].map(i => R[0][i]*v[0] + R[1][i]*v[1] + R[2][i]*v[2]);
+  let q;
+  if (shape === "sphere") return [0,0,0];
+  if (shape === "box") q = l.map((c,i) => c < 0 ? -p[i]/2 : p[i]/2);
+  else {
+    const h = bbox(shape, p)[2]/2, n = Math.hypot(l[0], l[1]), k = n > 1e-12 ? p[0]/2/n : 0;
+    if (shape === "cone") q = l[2]*h > n*p[0]/2 - l[2]*h ? [0,0,h] : [l[0]*k, l[1]*k, -h];
+    else q = [l[0]*k, l[1]*k, l[2] < 0 ? -h : h];
+  }
+  return R.map(r => r[0]*q[0] + r[1]*q[1] + r[2]*q[2]);
+}
+
+const dot3 = (a,b) => a[0]*b[0] + a[1]*b[1] + a[2]*b[2], sub3 = (a,b) => [a[0]-b[0], a[1]-b[1], a[2]-b[2]];
+// Orijine en yakın nokta: 1–4 köşeli simpleks. { v, keep: gereken köşelerin sırası }
+function nearest(W){
+  const [a,b,c,d] = W;
+  if (W.length === 1) return { v:a, keep:[0] };
+  if (W.length === 2){
+    const e = sub3(b,a), t = -dot3(a,e)/(dot3(e,e) || 1);
+    return t <= 0 ? { v:a, keep:[0] } : t >= 1 ? { v:b, keep:[1] } : { v:[a[0]+t*e[0], a[1]+t*e[1], a[2]+t*e[2]], keep:[0,1] };
+  }
+  if (W.length === 3) return nearTriangle(a, b, c, 0, 1, 2);
+  let best = null, bd = Infinity;
+  for (const [i,j,k,l] of [[0,1,2,3],[0,1,3,2],[0,2,3,1],[1,2,3,0]]){
+    const n = cross(sub3(W[j],W[i]), sub3(W[k],W[i])), o = -dot3(W[i],n), q = dot3(sub3(W[l],W[i]),n);
+    if (o*q > 0 && Math.abs(q) > 1e-14) continue;     // orijin bu yüzün iç tarafında
+    const r = nearTriangle(W[i], W[j], W[k], i, j, k), m = dot3(r.v, r.v);
+    if (m < bd){ bd = m; best = r; }
+  }
+  return best || { v:[0,0,0], keep:[0,1,2,3] };
+}
+function nearTriangle(a, b, c, i, j, k){
+  const ab = sub3(b,a), ac = sub3(c,a), mix = (p, e, t) => [p[0]+t*e[0], p[1]+t*e[1], p[2]+t*e[2]];
+  const d1 = -dot3(ab,a), d2 = -dot3(ac,a); if (d1 <= 0 && d2 <= 0) return { v:a, keep:[i] };
+  const d3 = -dot3(ab,b), d4 = -dot3(ac,b); if (d3 >= 0 && d4 <= d3) return { v:b, keep:[j] };
+  const vc = d1*d4-d3*d2; if (vc <= 0 && d1 >= 0 && d3 <= 0) return { v:mix(a, ab, d1/((d1-d3) || 1)), keep:[i,j] };
+  const d5 = -dot3(ab,c), d6 = -dot3(ac,c); if (d6 >= 0 && d5 <= d6) return { v:c, keep:[k] };
+  const vb = d5*d2-d1*d6; if (vb <= 0 && d2 >= 0 && d6 <= 0) return { v:mix(a, ac, d2/((d2-d6) || 1)), keep:[i,k] };
+  const va = d3*d6-d5*d4; if (va <= 0 && d4-d3 >= 0 && d5-d6 >= 0) return { v:mix(b, sub3(c,b), (d4-d3)/(((d4-d3)+(d5-d6)) || 1)), keep:[j,k] };
+  const m = 1/(va+vb+vc), t = vb*m, u = vc*m;
+  return { v:[a[0]+ab[0]*t+ac[0]*u, a[1]+ab[1]*t+ac[1]*u, a[2]+ab[2]*t+ac[2]*u], keep:[i,j,k] };
+}
+/* Düşey ışının dışbükey cisme ilk değdiği yükseklik (GJK ışın atışı). Işın cisme
+   dışarıdan yaklaşır: yarıda kesilse bile sonuç çakışma üretmez. Iska: null.    */
+function castVertical(sup, x, y, z, dir){
+  let P = [], pos = [x,y,z], v = sub3(pos, sup([0,0,dir < 0 ? 1 : -1]));
+  const tiny = 1e-15*(x*x+y*y+z*z+1);
+  for (let it = 0; it < 80 && dot3(v, v) > tiny; it++){
+    const p = sup(v), vw = dot3(v, sub3(pos, p));
+    if (vw > 0){
+      const vr = v[2]*dir;
+      if (vr >= 0) return null;
+      const step = -vw/vr;
+      if (step < 1e-9 && it > 20) break;
+      pos = [x, y, pos[2]+step*dir];
+    } else if (dot3(v, v) - vw < 1e-13*dot3(v, v)) break;
+    if (P.some(q => q[0] === p[0] && q[1] === p[1] && q[2] === p[2]) && vw <= 0) break;
+    P.push(p);
+    const n = nearest(P.map(q => sub3(pos, q))); if (!n) break;
+    v = n.v; P = n.keep.map(i => P[i]);
+    if (P.length === 4) break;
+  }
+  return pos[2];
+}
+
+/* Sınır öğeleri: s = doğru parçası [x0,y0,x1,y1], c = çember [x,y,r] */
+const seg = (x0,y0,x1,y1) => ({ s:true, x0, y0, x1, y1 }), circ = (x,y,r) => ({ s:false, x, y, r });
+const moved = (e, x, y) => e.s ? seg(e.x0+x, e.y0+y, e.x1+x, e.y1+y) : circ(e.x+x, e.y+y, e.r);
+function meet(a, b, out){
+  if (a.s && b.s){
+    const ax = a.x1-a.x0, ay = a.y1-a.y0, bx = b.x1-b.x0, by = b.y1-b.y0, d = ax*by-ay*bx;
+    if (Math.abs(d) <= 1e-10*Math.hypot(ax,ay)*Math.hypot(bx,by)) return;
+    const cx = b.x0-a.x0, cy = b.y0-a.y0, t = (cx*by-cy*bx)/d, u = (cx*ay-cy*ax)/d;
+    if (t > -1e-9 && t < 1+1e-9 && u > -1e-9 && u < 1+1e-9) out(a.x0+t*ax, a.y0+t*ay);
+    return;
+  }
+  if (a.s || b.s){
+    const [l, c] = a.s ? [a, b] : [b, a], dx = l.x1-l.x0, dy = l.y1-l.y0, len = Math.hypot(dx, dy); if (len < 1e-9) return;
+    const ux = dx/len, uy = dy/len, m = (c.x-l.x0)*ux + (c.y-l.y0)*uy, h = (c.x-l.x0)*uy - (c.y-l.y0)*ux;
+    const q = c.r*c.r-h*h; if (q < -MM*(c.r+1e-3)) return;
+    const w = Math.sqrt(Math.max(0, q));
+    for (const t of w ? [m-w, m+w] : [m]) if (t > -MM && t < len+MM) out(l.x0+t*ux, l.y0+t*uy);
+    return;
+  }
+  const dx = b.x-a.x, dy = b.y-a.y, d = Math.hypot(dx, dy); if (d < 1e-9 || d > a.r+b.r+MM || d < Math.abs(a.r-b.r)-MM) return;
+  const m = (d*d+a.r*a.r-b.r*b.r)/(2*d), w = Math.sqrt(Math.max(0, a.r*a.r-m*m)), ux = dx/d, uy = dy/d;
+  out(a.x+m*ux-w*uy, a.y+m*uy+w*ux);
+  if (w) out(a.x+m*ux+w*uy, a.y+m*uy-w*ux);
+}
+// Çokgen + yarıçapın noktaya işaretli uzaklığı (içerideyse ≤ 0)
+function gapTo(K, x, y){
+  const P = K.pts, n = P.length;
+  if (n === 1) return Math.hypot(x-P[0][0], y-P[0][1]) - K.r;
+  let inner = -Infinity, near = Infinity;
+  for (let i = 0; i < n; i++){
+    const a = P[i], b = P[(i+1)%n], ex = b[0]-a[0], ey = b[1]-a[1], len = Math.hypot(ex, ey), px = x-a[0], py = y-a[1];
+    inner = Math.max(inner, (px*ey-py*ex)/len);
+    const t = Math.max(0, Math.min(1, (px*ex+py*ey)/(len*len)));
+    near = Math.min(near, Math.hypot(px-t*ex, py-t*ey));
+  }
+  return (inner <= 0 ? inner : near) - K.r;
+}
+const within = (pts, x, y, r) => r > -MM && pts.every(v => Math.hypot(x+v[0], y+v[1]) <= r+MM);
+
+// Serbest dönüşte ayrıca en uzun kenarı konteyner köşegenlerine yatıran yönelimler
+function diagonals(shape, p, C){
+  const bb = bbox(shape, p), k = bb.indexOf(Math.max(...bb));
+  const turn = [[[0,1,0],[0,0,1],[1,0,0]], [[0,0,1],[1,0,0],[0,1,0]], IDENT][AXISYM[shape] ? 2 : k];
+  // turn: yerel k eksenini z'ye taşır
+  return [[C[0],C[1],0],[C[0],-C[1],0],[C[0],0,C[2]],[0,C[1],C[2]],[C[0],C[1],C[2]]].map(d => snap(mul3(frameFromAxis(d), turn)));
+}
+
+function prepareContact(state){
+  const { shape, p } = state.container, C = bbox(shape, p), gap = state.clearance || 0, box = shape === "box";
+  const core = shape === "tube" ? p[1]/2 : 0;
+  let id = 0;
+  const types = live(state).map(it => {
+    const seen = new Set(), oris = [];
+    const all = orientations(it.shape, it.p, it.rot, state.freeStep).concat(it.rot === "free" && it.shape !== "sphere" ? diagonals(it.shape, it.p, C) : []);
+    for (const R of all){
+      if (state.support && !isStable(it.shape, R)) continue;
+      const ex = extents(it.shape, it.p, R); if (ex.some(([a,b], i) => b-a > C[i]+MM)) continue;
+      // Aynı katıyı veren dönüşleri ele
+      const s = it.shape === "cone" || it.shape === "box" || (R[2][2]*1e6 + R[1][2]*1e3 + R[0][2]) >= 0 ? 1 : -1;
+      const key = it.shape === "box"
+        ? [-1,1].flatMap(a => [-1,1].flatMap(b => [-1,1].map(c => R.map(r => ((r[0]*a*it.p[0]+r[1]*b*it.p[1]+r[2]*c*it.p[2])/2+1e-9).toFixed(5)).join()))).sort().join()
+        : R.map(r => (s*r[2]+1e-12).toFixed(6)).join();
+      if (seen.has(key)) continue; seen.add(key);
+      const fp = footprint(it.shape, it.p, R), up = Math.abs(R[2][2]) > 1-1e-9;
+      const o = { id:id++, R, ex, fp, shape:it.shape, p:it.p, h:ex[2][1]-ex[2][0],
+        straight:R.every(r => r.every(v => v === 0 || Math.abs(v) === 1)),
+        prism:it.shape === "box" ? R[2].some(v => Math.abs(v) > 1-1e-9) : up && it.shape !== "cone" && it.shape !== "sphere",
+        hole:it.shape === "tube" && up ? it.p[1]/2 : 0 };
+      o.flat = o.prism;
+      o.fits = box ? (x, y) => x+ex[0][0] >= -C[0]/2-MM && x+ex[0][1] <= C[0]/2+MM && y+ex[1][0] >= -C[1]/2-MM && y+ex[1][1] <= C[1]/2+MM
+        : (x, y) => within(fp.pts, x, y, p[0]/2-fp.r) && (!core || gapTo(o.coreK, x, y) >= -MM || Math.hypot(x, y) <= o.hole-core+MM);
+      // Konteynerin parça merkezine çizdiği sınır
+      if (box){
+        const x0 = -C[0]/2-ex[0][0], x1 = Math.max(x0, C[0]/2-ex[0][1]), y0 = -C[1]/2-ex[1][0], y1 = Math.max(y0, C[1]/2-ex[1][1]);
+        o.walls = [seg(x0,y0,x1,y0), seg(x1,y0,x1,y1), seg(x1,y1,x0,y1), seg(x0,y1,x0,y0)];
+      } else {
+        o.walls = fp.pts.map(v => circ(-v[0], -v[1], Math.max(0, p[0]/2-fp.r)));
+        if (core){ o.coreK = { pts:hull(fp.pts.map(v => [-v[0],-v[1]])), r:fp.r+core }; o.walls.push(...outline(o.coreK), ...(o.hole > core ? [circ(0, 0, o.hole-core)] : [])); }
+      }
+      o.start = [];
+      const add = (x, y, loose) => { if (o.fits(x, y)) o.start.push([x, y, loose]); };
+      o.walls.forEach((a, i) => { for (let j = 0; j < i; j++) meet(a, o.walls[j], (x,y) => add(x, y, 0)); });
+      if (box) add(o.walls[0].x0, o.walls[0].y0, 0);
+      for (const e of o.walls) ends(e, (x, y) => add(x, y, 1));
+      add(0, 0, 1);
+      if (o.start.length) oris.push(o);
+    }
+    oris.sort((a,b) => b.straight-a.straight || a.h-b.h);
+    return { ...it, oris };
+  });
+  return { exact:true, contact:true, state, types, pack:packContact, gap, pairs:new Map(), ids:id, floor:-C[2]/2, ceil:C[2]/2, round:!box };
+}
+// Minkowski çokgeninin sınır öğeleri
+function outline({ pts, r }){
+  if (pts.length === 1) return [circ(pts[0][0], pts[0][1], r)];
+  const out = [];
+  pts.forEach((a, i) => {
+    const b = pts[(i+1)%pts.length], len = Math.hypot(b[0]-a[0], b[1]-a[1]), nx = (b[1]-a[1])/len*r, ny = -(b[0]-a[0])/len*r;
+    out.push(seg(a[0]+nx, a[1]+ny, b[0]+nx, b[1]+ny)); if (r > 0) out.push(circ(a[0], a[1], r));
+  });
+  return out;
+}
+const ends = (e, f) => { if (e.s){ f(e.x0, e.y0); f(e.x1, e.y1); } else { f(e.x-e.r, e.y); f(e.x, e.y-e.r); f(e.x+e.r, e.y); f(e.x, e.y+e.r); } };
+
+// q yerindeyken o'nun yasak bölgesi: üstten sınır ve düşey aralık
+function pairOf(prob, q, o){
+  const key = q.id*prob.ids+o.id;
+  let k = prob.pairs.get(key);
+  if (k) return k;
+  const gap = prob.gap, pts = [];
+  for (const a of q.fp.pts) for (const b of o.fp.pts) pts.push([a[0]-b[0], a[1]-b[1]]);
+  k = { pts:hull(pts), r:q.fp.r+o.fp.r+gap, memo:new Map(), into:q.hole-o.fp.r-gap, around:o.hole-q.fp.r-gap, flip:q.fp.pts };
+  k.elems = outline(k);
+  if (q.hole && within(o.fp.pts, 0, 0, k.into)) k.elems.push(...o.fp.pts.map(v => circ(-v[0], -v[1], Math.max(0, k.into))));
+  if (o.hole && within(q.fp.pts, 0, 0, k.around)) k.elems.push(...q.fp.pts.map(v => circ(v[0], v[1], Math.max(0, k.around))));
+  k.reach = Math.max(...k.pts.map(v => Math.hypot(...v)))+k.r;
+  const top = q.ex[2][1]-o.ex[2][0]+gap, low = q.ex[2][0]-o.ex[2][1]-gap;
+  const ball = (q.shape === "sphere" ? q.p[0]/2 : 0) + (o.shape === "sphere" ? o.p[0]/2 : 0) + gap;
+  const sup = v => {
+    const a = supportPoint(q.shape, q.p, q.R, v), b = supportPoint(o.shape, o.p, o.R, [-v[0],-v[1],-v[2]]), s = ball/Math.hypot(...v);
+    return [a[0]-b[0]+s*v[0], a[1]-b[1]+s*v[1], a[2]-b[2]+s*v[2]];
+  };
+  const both = q.prism && o.prism ? 1 : q.shape === "sphere" && o.shape === "sphere" ? 2 : 0;
+  k.span = (x, y) => {                                // [alt, üst] yasak aralığı veya null
+    if (x*x+y*y >= k.reach*k.reach || gapTo(k, x, y) >= -MM) return null;
+    if (q.hole && within(o.fp.pts, x, y, k.into)) return null;
+    if (o.hole && within(q.fp.pts, -x, -y, k.around)) return null;
+    if (both === 1) return [low, top];
+    if (both === 2){ const t = Math.sqrt(Math.max(0, k.r*k.r-x*x-y*y)); return [-t, t]; }
+    const id = x.toFixed(6)+","+y.toFixed(6);
+    let s = k.memo.get(id);
+    if (s === undefined){
+      const pad = 1+(top-low)*0.01, hi = castVertical(sup, x, y, top+pad, -1), lo = hi === null ? null : castVertical(sup, x, y, low-pad, 1);
+      s = hi === null || lo === null || hi-lo <= MM ? null : [lo, hi];
+      if (k.memo.size < 20000) k.memo.set(id, s);
+    }
+    return s;
+  };
+  prob.pairs.set(key, k);
+  return k;
+}
+
+// Tabanın örnek noktaları: destek oranı bunların altındaki düz yüzeylerle ölçülür
+function basePoints(o){
+  if (o.base) return o.base;
+  const out = [], { shape, p, R } = o, N = 12;
+  if (shape === "sphere") out.push([0,0]);
+  else if (shape !== "box" && Math.abs(R[2][2]) < 1e-9){
+    const h = bbox(shape, p)[2]/2;
+    for (let i = 0; i < 24; i++){ const s = ((i+.5)/12-1)*h; out.push([R[0][2]*s, R[1][2]*s]); }
+  } else for (let i = 0; i < N; i++) for (let j = 0; j < N; j++){
+    const x = o.ex[0][0]+(i+.5)/N*(o.ex[0][1]-o.ex[0][0]), y = o.ex[1][0]+(j+.5)/N*(o.ex[1][1]-o.ex[1][0]);
+    if (gapTo(o.fp, x, y) <= 0 && Math.hypot(x, y) >= o.hole) out.push([x, y]);
+  }
+  return o.base = out;
+}
+
+function packContact(prob, seq, deadline = Infinity){
+  const { types, floor, ceil, gap, round } = prob, support = (prob.state.support || 0)/100, side = (seq.rule || 0) & 1, stack = (seq.rule || 0) > 1;
+  const placed = [], out = [], unplaced = [], lists = new Array(prob.ids);
+  let currentTop = floor, timedOut = false;
+
+  const supported = (o, x, y, z) => {
+    const low = z+o.ex[2][0]; if (low <= floor+1e-5) return true;
+    const under = placed.filter(q => q.o.flat && Math.abs(q.z+q.o.ex[2][1]+gap-low) <= 1e-5);
+    if (!under.length) return false;
+    const pts = basePoints(o); let n = 0;
+    for (const [a,b] of pts) if (under.some(q => gapTo(q.o.fp, x+a-q.x, y+b-q.y) <= 1e-9 && Math.hypot(x+a-q.x, y+b-q.y) >= q.o.hole)) n++;
+    return n >= support*pts.length-1e-9;
+  };
+  // `from` yüksekliğinden başlayarak boş olan en alçak yer; tavana sığmıyorsa Infinity
+  const rest = (o, c, from) => {
+    let z = from;
+    for (let again = true; again; ){
+      again = false;
+      for (const s of c.spans) if (z > s[0]+MM && z < s[1]-MM){ z = s[1]; again = true; }
+    }
+    return z+o.ex[2][1] <= ceil+MM ? z : Infinity;
+  };
+  // Destek şartı: en alçak yer desteksizse daha yukarıdaki oturma yüzeylerini dene
+  const standing = (o, c) => {
+    if (!support || supported(o, c.x, c.y, c.free)) return c.free;
+    for (const t of c.spans.map(s => s[1]).sort((a,b) => a-b)){
+      const z = t > c.free ? rest(o, c, t) : Infinity;
+      if (z !== Infinity && supported(o, c.x, c.y, z)) return z;
+    }
+    return Infinity;
+  };
+  const crowded = (o, c, z) => placed.some(q => {      // sınır kutusu başka birininkiyle iç içe mi?
+    const at = [c.x, c.y, z], to = [q.x, q.y, q.z];
+    return o.ex.every((e, i) => at[i]+e[0] < to[i]+q.o.ex[i][1]-1e-5 && at[i]+e[1] > to[i]+q.o.ex[i][0]+1e-5);
+  });
+
+  // Son yerleşenlerin doğurduğu aday konumları ekle
+  function sync(o){
+    let L = lists[o.id];
+    const add = (x, y, loose) => {
+      const key = Math.round(x*1e4)+","+Math.round(y*1e4);
+      if (L.seen.has(key) || !o.fits(x, y)) return;
+      L.seen.add(key); L.cands.push({ x, y, loose, spans:[], n:0, free:floor-o.ex[2][0] });
+    };
+    if (!L){ L = lists[o.id] = { n:0, cands:[], seen:new Set(), loci:[], known:new Set() }; for (const [x,y,l] of o.start) add(x, y, l); }
+    for (; L.n < placed.length; L.n++){
+      const q = placed[L.n], spot = q.o.id+","+q.x.toFixed(4)+","+q.y.toFixed(4);
+      if (L.known.has(spot)) continue;                // aynı izdüşüm: yeni temas noktası doğmaz
+      L.known.add(spot);
+      const k = pairOf(prob, q.o, o), E = k.elems.map(e => moved(e, q.x, q.y)), hit = (x, y) => add(x, y, 0);
+      for (const e of E){ for (const w of o.walls) meet(e, w, hit); ends(e, (x, y) => add(x, y, 1)); }
+      for (const l of L.loci){
+        if (Math.hypot(l.x-q.x, l.y-q.y) > l.reach+k.reach+MM) continue;
+        for (const e of E) for (const f of l.E) meet(e, f, hit);
+        if (!o.prism) add((l.x+q.x)/2, (l.y+q.y)/2, 1);      // iki parçanın arasındaki oluk
+      }
+      add(q.x, q.y, 1);
+      for (const i of [0,1]) for (const j of [0,1]) add(q.x+q.o.ex[0][i]-o.ex[0][i], q.y+q.o.ex[1][j]-o.ex[1][j], 1);
+      L.loci.push({ E, x:q.x, y:q.y, reach:k.reach });
+    }
+    return L;
+  }
+  /* Parça eklendikçe bir adayın boş yüksekliği yalnızca artabilir. Eski değer alt
+     sınırdır: en iyiyi bu değerle bile geçemeyen aday yeniden hesaplanmaz.     */
+  function findSpot(oris){
+    let best = null, key = null;
+    const r = v => Math.round(v*1e4)/1e4;
+    const rank = (o, c, z, nested) => [nested, r(Math.max(currentTop, z+o.ex[2][1])), r(z+o.ex[2][1]), r(z+o.ex[2][0]), c.loose,
+      ...(!side ? [r(c.y+o.ex[1][0]), r(c.x+o.ex[0][0])] : round ? [-r(Math.hypot(c.x, c.y)), r(c.y), r(c.x)] : [r(c.x+o.ex[0][0]), r(c.y+o.ex[1][0])])];
+    for (const o of oris){
+      const L = sync(o);
+      let dead = false, tick = 0;
+      for (const c of L.cands){
+        if (!(++tick & 31) && performance.now() > deadline){ timedOut = true; return null; }
+        let lost = key && compareTuple(rank(o, c, c.free, 0), key) >= 0;
+        while (!lost && c.n < placed.length){
+          const q = placed[c.n++], s = pairOf(prob, q.o, o).span(c.x-q.x, c.y-q.y);
+          if (!s) continue;
+          c.spans.push([s[0]+q.z, s[1]+q.z]);
+          const z = rest(o, c, c.free);
+          if (z === c.free) continue;
+          c.free = z;
+          if (z === Infinity) lost = dead = true;
+          else if (key) lost = compareTuple(rank(o, c, z, 0), key) >= 0;
+        }
+        if (lost) continue;
+        const z = standing(o, c); if (z === Infinity) continue;
+        const k = rank(o, c, z, stack && crowded(o, c, z) ? 1 : 0);
+        if (!key || compareTuple(k, key) < 0){ key = k; best = { o, x:c.x, y:c.y, z }; }
+      }
+      if (dead) L.cands = L.cands.filter(c => c.free !== Infinity);
+    }
+    return best;
+  }
+
+  for (const g of seq){
+    const oris = types[g.t].oris;
+    if (!timedOut && performance.now() > deadline) timedOut = true;
+    let hit = null;
+    if (!timedOut && g.o >= 0 && g.o < oris.length) hit = findSpot([oris[g.o]]);
+    if (!timedOut && !hit) hit = findSpot(oris.filter(o => o.straight));
+    if (!timedOut && !hit) hit = findSpot(oris.filter(o => !o.straight));
+    if (!hit){ unplaced.push(g.t); continue; }
+    placed.push(hit); currentTop = Math.max(currentTop, hit.z+hit.o.ex[2][1]);
+    out.push(piece(types[g.t], g.t, hit.o.R, [hit.x, hit.y, hit.z]));
+  }
+  return summarize(prob, out, unplaced, timedOut);
+}
+
+/* ============================================================
    SONUÇ
    ============================================================ */
 function summarize(prob, placed, unplaced, timedOut){
@@ -766,15 +1146,16 @@ function summarize(prob, placed, unplaced, timedOut){
 
 /* Arama sırasında hafif tutulan sonucu arayüzün kullandığı biçime çevir.
    Parçalar alttan üste sıralanır: her parça, altındakilerden sonra gelir. */
-function present(prob, r){
+function present(prob, r, probs = [prob]){
   const info = t => { const { name, shape, p, color, mass, index } = prob.types[t]; return { name, shape, p, color, mass, itemIndex:index }; };
   const fit = new Map();
   const why = t => {                                  // boş konteynere tek başına da sığmıyor mu?
-    if (!fit.has(t)) fit.set(t, prob.pack(prob, [{ t, o:-1 }]).placed.length ? "space" : "size");
+    if (!fit.has(t)) fit.set(t, probs.some(q => q.pack(q, [{ t, o:-1 }]).placed.length) ? "space" : "size");
     return fit.get(t);
   };
+  const method = prob.contact ? "contact" : prob.exact ? "exact" : "voxel";
   const g = prob.exact ? null : { nx:prob.nx, ny:prob.ny, nz:prob.nz, cs:prob.cs, capacity:prob.capacity };
-  return { ...r, exact:prob.exact, grid:g, oriTotal:prob.types.reduce((n,t) => n+t.oris.length, 0),
+  return { ...r, method, exact:prob.exact, grid:g, oriTotal:prob.types.reduce((n,t) => n+t.oris.length, 0),
     lowerZ:r.unplaced.length ? 0 : lowerBoundZ(prob.state),
     placed:r.placed.slice().sort((a,b) => compareTuple([a.min[2],a.min[1],a.min[0]], [b.min[2],b.min[1],b.min[0]]))
       .map(pl => ({ ...info(pl.t), vol:volume(prob.types[pl.t].shape, prob.types[pl.t].p), R:pl.R, pos:pl.pos, min:pl.min, max:pl.max })),
@@ -836,7 +1217,9 @@ const randomOri = (prob, t, rnd) => { const k = prob.types[t].oris.length; retur
 const scattered = (prob, seq, rnd) => shuffled(seq, rnd).map(g => ({ t:g.t, o:randomOri(prob, g.t, rnd) }));
 // Komşu dizi: takas / taşıma / blok ters çevirme / yönelim değiştirme
 function neighbor(prob, seq, rnd){
-  const s = seq.slice(), n = s.length, pick = () => Math.floor(rnd()*n), r = rnd();
+  const s = seq.slice(), n = s.length;
+  if (prob.contact) s.rule = rnd() < 0.15 ? Math.floor(rnd()*4) : seq.rule || 0;   // 1: duvar boyunca / sol-ön · 2: iç içe geçmeyen düzgün istif
+  const pick = () => Math.floor(rnd()*n), r = rnd();
   const turn = t => randomOri(prob, t, rnd);
   if (r < 0.3){ const i = pick(), j = pick(); [s[i],s[j]] = [s[j],s[i]]; }
   else if (r < 0.55){ const [x] = s.splice(pick(), 1); s.splice(pick(), 0, x); }
@@ -849,7 +1232,7 @@ function neighbor(prob, seq, rnd){
   return s;
 }
 function seqKey(seq){                                 // 2×32 bit özet: aynı dizi iki kez denenmez
-  let a = 0x811c9dc5, b = 5381;
+  let a = 0x811c9dc5 ^ (seq.rule || 0), b = 5381;
   for (const g of seq){ const v = g.t*64+g.o+1; a = Math.imul(a^v, 0x01000193); b = (Math.imul(b, 33)+v) | 0; }
   return a*4294967296 + (b>>>0);
 }
@@ -866,23 +1249,27 @@ function optimize(input, emit, worker = 0){
     if (!fresh && elapsed()-lastEmit < 100) return;
     lastEmit = elapsed();
     emit({ type:"progress", evals, improved, elapsed:lastEmit, key:bestKey, metric:metricOf(best, state.obj),
-           placed:best.placed.length, ...(fresh ? { result:present(bestProb, best) } : {}) });
+           placed:best.placed.length, ...(fresh ? { result:present(bestProb, best, probs) } : {}) });
   };
-  // Bir hazırlık (kesin veya voksel) üzerinde `until` anına kadar ara
+  const probs = [], bests = new Map();
+  // Bir hazırlık üzerinde `until` anına kadar ara; ikinci çağrı yöntemin kendi en iyisinden sürdürür
   function search(prob, until){
+    if (!probs.includes(prob)) probs.push(prob);
     const deadline = ms ? start+until : Infinity;
     const base = sequence(prob, "vol");
     const seeds = ms ? ["vol","height","base","bbox","list"].map(o => sequence(prob, o)) : [sequence(prob, state.order)];
     for (let i = 0; i < worker % seeds.length; i++) seeds.push(seeds.shift());
+    if (prob.contact && ms) { const plain = seeds.slice(); for (const rule of [2,1,3]) for (const s of plain) seeds.push(Object.assign(s.slice(), { rule })); }
     if (ms) for (let i = 0; i < 4; i++) seeds.push(shuffled(base, rnd));
+    if (bests.has(prob)) seeds.splice(0, Infinity, bests.get(prob).seq);
     const seen = new Set();
     let cur = null, curKey = null, local = null, localKey = null, stale = 0, dup = 0, first = true;
-    exhausted = false;
+    let done = false;
     while (first || (ms && elapsed() < until)){
       const seq = seeds.shift() || neighbor(prob, cur, rnd), id = seqKey(seq);
       if (seen.has(id)){
         // Komşuluk tükendiyse rastgele yeni bir başlangıç; onlar da hep tanıdıksa arama uzayı bitmiştir.
-        if (++dup > 2000){ exhausted = true; break; }
+        if (++dup > 2000){ done = true; break; }
         if (!seeds.length && dup > 200){ seeds.push(scattered(prob, base, rnd)); curKey = null; }
         continue;
       }
@@ -891,6 +1278,7 @@ function optimize(input, emit, worker = 0){
       const r = prob.pack(prob, seq, deadline), key = resultKey(r, state.obj);
       first = false; evals++;
       if (r.timedOut && best && compareTuple(key, bestKey) >= 0) break;
+      if (!bests.has(prob) || compareTuple(key, bests.get(prob).key) < 0) bests.set(prob, { seq, key });
       if (!best || compareTuple(key, bestKey) < 0){
         best = r; bestKey = key; bestProb = prob; improved++; report(true);
       } else report(false);
@@ -901,12 +1289,21 @@ function optimize(input, emit, worker = 0){
       if (stale > 400){ cur = local; curKey = localKey; stale = 0; }
       if (r.timedOut || !seq.length) break;
     }
+    return done;
   }
 
-  const boxes = allBoxes(state) && live(state).length > 0;
-  if (boxes) search(prepareExact(state), isExact(state) ? ms : ms*0.35);
-  if (!isExact(state) && (ms || !boxes)) search(prepareVoxel(state, ms ? start+ms : Infinity, ms ? start+ms*0.4 : Infinity), ms);
-  const result = present(bestProb, best);
+  if (isExact(state) || !live(state).length) exhausted = search(prepareExact(state), ms);
+  else {
+    // Önce yöntemler sırayla denenir, kalan süre o ana dek en iyi sonucu verene ayrılır.
+    const boxes = allBoxes(state);
+    let all = !boxes || search(prepareExact(state), ms*0.2);
+    all = search(prepareContact(state), ms*(boxes ? 0.45 : 0.35)) && all;
+    try { all = search(prepareVoxel(state, ms ? start+ms : Infinity, ms ? start+ms*0.55 : Infinity), ms*0.7) && all; }
+    catch (err){ if (!best.placed.length) throw err; }          // ızgara kurulamıyorsa ızgarasız sonuç geçerlidir
+    exhausted = all;
+    if (ms && !all) search(bestProb, ms);
+  }
+  const result = present(bestProb, best, probs);
   Object.assign(result, { evals, improved, exhausted });
   emit({ type:"done", result, key:bestKey, evals, improved, elapsed:elapsed() });
   return result;
@@ -915,7 +1312,7 @@ const metricOf = (r, obj) => obj === "fill" ? r.placedVol : obj === "cog" ? r.co
 
 // Tek geçiş: testler ve komut satırı kullanımı için
 function pack(state, { method = isExact(state) ? "exact" : "voxel", deadline } = {}){
-  const prob = method === "exact" ? prepareExact(state) : prepareVoxel(state, deadline);
+  const prob = method === "exact" ? prepareExact(state) : method === "contact" ? prepareContact(state) : prepareVoxel(state, deadline);
   return present(prob, prob.pack(prob, sequence(prob, state.order || "vol"), deadline));
 }
 

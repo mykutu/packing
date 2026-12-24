@@ -224,3 +224,48 @@ test('old project files migrate without losing meaning or mutating the input',()
  assert.deepEqual(old,copy);assert.equal(s.clearance,2);assert.equal(s.budget,0);assert.equal(s.items[0].rot,'none');assert.equal(s.autoCell,false);
  assert.deepEqual(e.validateState(e.migrate(s)),s);assert.deepEqual(e.validateState(e.defaultState()),e.defaultState());
 });
+
+test('curved pieces that fit exactly are placed',()=>{
+ const load=(shape,p,items,extra={})=>e.optimize(e.migrate({container:{shape,p},items:items.map(([s,d,qty=1,rot='axis90'])=>item(s,d,{qty,rot})),cell:5,autoCell:true,obj:'minz',order:'vol',freeStep:45,budget:3,...extra}),()=>{});
+ for(const [name,...args] of [
+  ['disks as wide as the container','cylinder',[300,400,0],[['cylinder',[300,100,0],4]]],
+  ['cylinder in a pipe of the same bore','box',[300,300,400],[['tube',[300,200,400]],['cylinder',[200,400,0]]]],
+  ['seven cylinders in a cylinder','cylinder',[300,200,0],[['cylinder',[100,200,0],7]]],
+  ['27 spheres in a cube','box',[100,100,100],[['sphere',[33.3,0,0],27]]],
+  ['rings around the core','tube',[400,200,300],[['tube',[400,200,100],3]]],
+  ['box touching a round wall','cylinder',[283,100,0],[['box',[200,200,100]]]],
+  ['rod along the diagonal','box',[100,100,100],[['box',[150,5,5],1,'free']]],
+ ]){const r=load(...args);assert.equal(r.unplaced.length,0,name);}
+ assert.equal(load('box',[203,100,100],[['cylinder',[100,100,0],2]],{clearance:3}).placed.length,2);
+ assert.equal(load('box',[202,100,100],[['cylinder',[100,100,0],2]],{clearance:3}).placed.length,1);
+ const over=load('cylinder',[299,400,0],[['cylinder',[300,100,0]]]);assert.equal(over.unplaced[0].reason,'size');
+});
+
+test('contact placement never overlaps or leaves the container (sampled surfaces)',()=>{
+ // Depth below the surface, written independently of the engine; > 0 means inside the solid.
+ const depth=(s,p,[x,y,z])=>{const r=Math.hypot(x,y);
+  if(s==='box')return Math.min(p[0]/2-Math.abs(x),p[1]/2-Math.abs(y),p[2]/2-Math.abs(z));
+  if(s==='sphere')return p[0]/2-Math.hypot(r,z);
+  if(s==='cylinder')return Math.min(p[0]/2-r,p[1]/2-Math.abs(z));
+  if(s==='tube')return Math.min(p[0]/2-r,r-p[1]/2,p[2]/2-Math.abs(z));
+  return Math.min(z+p[1]/2,(p[0]/2*(p[1]/2-z)/p[1]-r)*p[1]/Math.hypot(p[0]/2,p[1]));};
+ let seed=11;const rnd=()=>(seed=(Math.imul(seed,1664525)+1013904223)>>>0)/4294967296,int=(a,b)=>a+Math.floor(rnd()*(b-a+1));
+ const surface=(s,p)=>Array.from({length:200},()=>{const t=rnd()*2*Math.PI,u=rnd()*2-1,R=p[0]/2;
+  if(s==='sphere'){const w=Math.sqrt(1-u*u);return[R*w*Math.cos(t),R*w*Math.sin(t),R*u];}
+  if(s==='box'){const q=p.map(v=>(rnd()*2-1)*v/2),k=int(0,2),n=int(1,3);for(let i=0;i<n;i++){const a=(k+i)%3;q[a]=Math.sign(q[a])*p[a]/2;}return q;}
+  const h=(s==='tube'?p[2]:p[1])/2,z=rnd()<.6?Math.sign(u)*h:u*h,r=s==='cone'?R*(h-z)/(2*h):s==='tube'&&rnd()<.5?p[1]/2:R;return[r*Math.cos(t),r*Math.sin(t),z];});
+ const T=2e-3;let pieces=0;
+ for(let n=0;n<40;n++){
+  const c=[['box',[300,260,240]],['cylinder',[320,240,0]],['tube',[400,90,240]]][n%3],H=e.bbox(...c)[2];
+  const items=Array.from({length:3},()=>{const s=['box','cylinder','sphere','cone','tube'][int(0,4)],a=int(30,110),b=int(30,110);
+   return item(s,s==='box'?[a,b,int(30,110)]:s==='sphere'?[a,0,0]:s==='tube'?[a,a*.7,b]:[a,b,0],{qty:int(1,4),rot:n%4?'axis90':'free'});});
+  const r=e.pack(e.migrate({container:{shape:c[0],p:c[1]},items,cell:5,obj:'minz',order:'vol',freeStep:90,budget:0,clearance:n%5?0:4,support:n%7?0:75}),{method:'contact'});
+  const world=r.placed.map(p=>surface(p.shape,p.p).map(q=>p.R.map((w,i)=>w[0]*q[0]+w[1]*q[1]+w[2]*q[2]+p.pos[i])));pieces+=r.placed.length;
+  r.placed.forEach((a,i)=>{for(const w of world[i]){
+   const d=Math.hypot(w[0],w[1]);assert.ok(Math.abs(w[2])<=H/2+T);
+   assert.ok(c[0]==='box'?Math.abs(w[0])<=150+T&&Math.abs(w[1])<=130+T:d<=c[1][0]/2+T&&(c[0]!=='tube'||d>=c[1][1]/2-T));
+   r.placed.forEach((b,j)=>{if(i===j)return;const v=w.map((x,k)=>x-b.pos[k]);
+    assert.ok(depth(b.shape,b.p,[0,1,2].map(k=>b.R[0][k]*v[0]+b.R[1][k]*v[1]+b.R[2][k]*v[2]))<=T,`${a.shape}/${b.shape} overlap in scene ${n}`);});}});
+ }
+ assert.ok(pieces>200);
+});

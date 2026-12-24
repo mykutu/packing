@@ -1,7 +1,7 @@
 "use strict";
 /* Arayüz. Bölümler: yardımcılar · durum ve geri alma · girdiler · arama · sonuç · olaylar */
 (() => {
-const VERSION = "2026.12.24.22.50";   // Yıl.Ay.Gün.Saat.Dakika
+const VERSION = "2026.12.24.23.07";   // Yıl.Ay.Gün.Saat.Dakika
 const STORE = "packing3d";
 const engine = createPackingEngine();
 const { SHAPES, PALETTE, bbox, volume, validateState } = engine;
@@ -166,9 +166,9 @@ function renderSummary(){
     return;
   }
   const g = engine.gridOf(state), total = g[0]*g[1]*g[2];
-  let text = `Voksel yöntemi: ${g.join("×")} = ${num(total)} hücre, ${num(state.cell, 3)} mm.`;
-  if (state.clearance > 0) text += ` Boşluk hücreye yuvarlanır: ${num(Math.ceil(state.clearance/state.cell-1e-7)*state.cell, 3)} mm.`;
-  if (state.autoCell && engine.autoCell(state).coarse) text += " Konteyner en ince parçaya göre çok büyük; hücre kabalaştırıldı, ince parçalar gereğinden fazla yer kaplayabilir.";
+  let text = `İki yöntem denenir, iyisi gösterilir: gerçek temas noktalarıyla ızgarasız yerleştirme ve ${g.join("×")} hücreli (${num(state.cell, 3)} mm) voksel arama.`;
+  if (state.clearance > 0) text += ` Vokselde boşluk hücreye yuvarlanır: ${num(Math.ceil(state.clearance/state.cell-1e-7)*state.cell, 3)} mm.`;
+  if (state.autoCell && engine.autoCell(state).coarse) text += " Konteyner en ince parçaya göre çok büyük olduğu için hücre kabalaştırıldı.";
   else if (total > 4e6) text += " Çok yüksek; çözünürlüğü büyütün.";
   $("gridInfo").textContent = text;
 }
@@ -258,7 +258,7 @@ function report(run, stopped){
     const by = new Map();
     for (const u of result.unplaced){ const k = u.itemIndex+u.reason; by.set(k, { ...u, n:(by.get(k)?.n || 0)+1 }); }
     parts.push(...[...by.values()].map(u => `${state.items[u.itemIndex].name}: ${u.n} adet ${u.reason === "size"
-      ? "boş konteynere bile sığmıyor"+(result.grid ? " (bu çözünürlük ve dönüş ayarıyla)" : " (bu dönüş ayarıyla)") : "için yer kalmadı"}.`));
+      ? "boş konteynere bile sığmıyor"+(state.items[u.itemIndex].rot === "free" ? "" : "; Dönüş’ü daha serbest yapmayı deneyin") : "için yer kalmadı"}.`));
   }
   if (result.timedOut) parts.push("Süre tek bir geçişe yetmedi; arama süresini artırın.");
   parts.push(`${num(evals)} deneme, ${num(secs)} sn, hedef: ${OBJECTIVES[state.obj]}${run.exhausted ? "; denenecek farklı dizi kalmadı" : ""}.`);
