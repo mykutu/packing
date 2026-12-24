@@ -1,1055 +1,156 @@
 <!DOCTYPE html>
-<!-- 3B Paketleme. UI: index.html; conservative geometry and worker search: packing-core.js. -->
+<!-- Arayüz: index.html + styles.css + app.js · 3B görünüm: view3d.js · motor: packing-core.js -->
 <html lang="tr">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
 <title>3B Paketleme — Konteyner Yerleşim Optimizasyonu</title>
-<style>
-  :root{
-    --bg:#0f1420; --panel:#171e2e; --panel2:#1e2740; --line:#2a3550;
-    --text:#e8edf7; --muted:#8fa0bf; --accent:#4da3ff; --accent2:#ffb454;
-    --ok:#57d38c; --danger:#ff6b6b;
-  }
-  *{box-sizing:border-box}
-  body{margin:0;background:var(--bg);color:var(--text);
-    font:14px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif}
-  header{display:flex;flex-wrap:wrap;gap:10px;align-items:center;
-    justify-content:space-between;padding:14px 20px;border-bottom:1px solid var(--line);
-    background:var(--panel)}
-  header h1{font-size:17px;margin:0}
-  .ver{color:var(--muted);font-size:12px;font-weight:400;margin-left:8px}
-  .toolbar{display:flex;gap:8px;flex-wrap:wrap}
-  button{background:var(--panel2);color:var(--text);border:1px solid var(--line);
-    border-radius:7px;padding:6px 11px;cursor:pointer;font:inherit}
-  button:hover{border-color:var(--accent);color:var(--accent)}
-  button.primary{background:var(--accent);border-color:var(--accent);color:#08243f;font-weight:600}
-  button.primary:hover{filter:brightness(1.1);color:#08243f}
-  button.danger:hover{border-color:var(--danger);color:var(--danger)}
-  button:disabled{opacity:.5;cursor:default}
-  input,select{background:#121a2a;color:var(--text);border:1px solid var(--line);
-    border-radius:6px;padding:5px 7px;font:inherit;width:100%}
-  input:focus,select:focus{outline:none;border-color:var(--accent)}
-  input[type=color]{padding:1px;height:29px;cursor:pointer}
-  input[type=range]{accent-color:var(--accent);padding:0}
-  label.chk{display:flex;align-items:center;gap:6px;color:var(--muted);font-size:13px;cursor:pointer}
-  label.chk input{width:15px;height:15px;accent-color:var(--accent)}
-
-  main{display:grid;grid-template-columns:minmax(420px,1fr) minmax(420px,1.15fr);
-    gap:14px;padding:14px 20px 40px;align-items:start}
-  @media (max-width:1080px){main{grid-template-columns:1fr}}
-
-  .panel{background:var(--panel);border:1px solid var(--line);border-radius:10px;
-    padding:12px 14px;margin-bottom:14px}
-  .panel h2{font-size:13px;text-transform:uppercase;letter-spacing:.5px;
-    color:var(--muted);margin:0 0 10px;font-weight:600}
-  .grid{display:grid;gap:8px}
-  .f{display:flex;flex-direction:column;gap:3px}
-  .f span{font-size:11px;color:var(--muted)}
-
-  /* parça tablosu */
-  .thead,.row{display:grid;align-items:center;gap:6px;
-    grid-template-columns:50px minmax(80px,1.1fr) 104px 78px 78px 78px 96px 50px 70px 34px 30px;
-    padding:5px 0}
-  .thead{color:var(--muted);font-size:11px;text-transform:uppercase;
-    letter-spacing:.4px;border-bottom:1px solid var(--line);margin-bottom:4px}
-  .row{border-bottom:1px solid #202a42}
-  .row:last-child{border-bottom:none}
-  .row .dim.off{visibility:hidden}
-  .row .dim span{font-size:10px;color:var(--muted);white-space:nowrap;overflow:hidden;
-    text-overflow:ellipsis}
-  .rowlist{max-height:340px;overflow-y:auto;overflow-x:auto}
-  .rowlist .thead,.rowlist .row{min-width:866px}
-  .axisnote{margin-top:8px;font-size:12px;color:var(--muted)}
-
-  /* sıra sütunu */
-  .ord{display:flex;align-items:center;gap:4px;cursor:grab}
-  .ord:active{cursor:grabbing}
-  .ord .idx{font-size:11px;color:var(--muted);width:14px;text-align:right;
-    font-variant-numeric:tabular-nums}
-  .ord .arr{display:flex;flex-direction:column;gap:1px}
-  .ord .mv{padding:0;width:17px;height:13px;line-height:11px;font-size:8px;border-radius:3px}
-  .ord .mv:disabled:hover{border-color:var(--line);color:var(--text)}
-  /* "Liste sırası" seçiliyken sıra numaraları yerleşimi belirler → vurgula */
-  #rows.active .idx{color:var(--accent);font-weight:700}
-  .row.drop{box-shadow:inset 0 2px 0 var(--accent)}
-  .row.dragging{opacity:.4}
-  .del{background:none;border:none;color:var(--muted);padding:2px 4px}
-  .del:hover{color:var(--danger)}
-
-  /* sonuç kartları */
-  #stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px}
-  .card{background:var(--panel2);border:1px solid var(--line);border-radius:9px;padding:9px 12px}
-  .card .lbl{color:var(--muted);font-size:11px;text-transform:uppercase;letter-spacing:.4px}
-  .card .val{font-size:20px;font-weight:650;margin-top:3px}
-  .card.fill .val{color:var(--accent)}
-  .card.ok .val{color:var(--ok)}
-  .card.bad .val{color:var(--danger)}
-
-  /* 3B görüntü */
-  #viewwrap{position:relative;background:#0b1020;border:1px solid var(--line);
-    border-radius:10px;overflow:hidden}
-  #view{display:block;width:100%;height:520px;cursor:grab;touch-action:none}
-  #view.drag{cursor:grabbing}
-  #hint{position:absolute;left:10px;bottom:8px;color:var(--muted);font-size:11px;
-    pointer-events:none;text-shadow:0 1px 3px #000}
-  .viewbar{display:flex;flex-wrap:wrap;gap:12px;align-items:center;margin-top:10px}
-  .viewbar .f{flex:1 1 150px}
-
-  #curve{display:block;width:100%;height:52px;margin-top:8px;
-    background:#121a2a;border:1px solid var(--line);border-radius:7px}
-  #msg{margin-top:10px;font-size:13px;color:var(--muted)}
-  #msg.warn{color:var(--accent2)}
-  #msg.err{color:var(--danger)}
-  .legend{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px;font-size:12px}
-  .legend div{display:flex;align-items:center;gap:5px;color:var(--muted)}
-  .sw{width:11px;height:11px;border-radius:3px;display:inline-block}
-  .hidden,#curve.hidden{display:none}
-</style>
+<link rel="stylesheet" href="styles.css">
 </head>
 <body>
 <header>
   <h1>3B Paketleme <span class="ver" id="ver"></span></h1>
   <div class="toolbar">
-    <button id="btnPack" class="primary">Yerleştir</button>
-    <button id="btnStop" class="danger hidden">Durdur</button>
-    <button id="btnExport">JSON dışa aktar</button>
-    <button id="btnImport">JSON içe aktar</button>
+    <button id="btnUndo" disabled title="Son değişikliği geri al (Ctrl/⌘+Z)">Geri al</button>
+    <button id="btnImport">JSON aç</button>
+    <button id="btnExport">JSON kaydet</button>
     <button id="btnReset" class="danger">Sıfırla</button>
-    <input type="file" id="fileIn" accept=".json" class="hidden">
+    <button id="btnPack" class="primary" title="Ctrl/⌘+Enter">Yerleştir</button>
+    <button id="btnStop" class="stop" hidden>Durdur</button>
+    <input type="file" id="fileIn" accept=".json,application/json" hidden>
   </div>
 </header>
 
 <main>
-  <!-- SOL SÜTUN -->
-  <section>
+  <section class="inputs" aria-label="Girdiler">
     <div class="panel">
       <h2>Konteyner</h2>
-      <div class="grid" style="grid-template-columns:1.3fr 1fr 1fr 1fr">
-        <div class="f"><span>Şekil</span>
+      <div class="fields four">
+        <label class="f">Şekil
           <select id="cShape">
             <option value="box">Kutu (prizma)</option>
             <option value="cylinder">Silindir</option>
             <option value="tube">Boru (halka)</option>
-          </select>
-        </div>
-        <div class="f" id="cf0"><span>-</span><input type="number" id="cA" min="1" step="any"></div>
-        <div class="f" id="cf1"><span>-</span><input type="number" id="cB" min="1" step="any"></div>
-        <div class="f" id="cf2"><span>-</span><input type="number" id="cC" min="1" step="any"></div>
+          </select></label>
+        <label class="f" id="cf0"><span></span><input type="number" min="0" step="any" inputmode="decimal"></label>
+        <label class="f" id="cf1"><span></span><input type="number" min="0" step="any" inputmode="decimal"></label>
+        <label class="f" id="cf2"><span></span><input type="number" min="0" step="any" inputmode="decimal"></label>
       </div>
-      <div style="margin-top:6px;font-size:12px;color:var(--muted)">
-        Tüm ölçüler <b>mm</b>. Konteyner hacmi: <b id="cVol">—</b>
-      </div>
+      <p class="note">Tüm ölçüler <b>mm</b>. Konteyner hacmi: <b id="cVol">—</b></p>
     </div>
 
     <div class="panel">
       <h2>Parça listesi</h2>
-      <div class="rowlist">
-        <div class="thead">
-          <div title="Sürükleyerek veya oklarla sırayı değiştirin">Sıra</div>
-          <div>Ad</div><div>Şekil</div><div>Ölçü 1</div><div>Ölçü 2</div>
-          <div>Ölçü 3</div><div>Dönüş</div><div>Adet</div><div>kg/adet</div><div>Renk</div><div></div>
-        </div>
-        <div id="rows"></div>
-      </div>
-      <div class="toolbar" style="margin-top:10px">
+      <div id="rows"></div>
+      <div class="toolbar">
         <button id="btnAdd">+ Parça ekle</button>
-        <span style="color:var(--muted);font-size:12px;align-self:center"
-          id="itemSum">—</span>
+        <span class="note" id="itemSum"></span>
       </div>
-      <div class="axisnote">
-        Parantez içindeki eksenler parçanın <b>kendi</b> çerçevesindedir: dönel şekillerin
-        ekseni daima <b>Z</b>'dir. <b>Dönüş</b> ayarı parçayı konteyner içinde çevirebilir,
-        yani Z yukarı bakmak zorunda değildir. Konteyner ise hiç döndürülmez —
-        onun X/Y/Z'si mutlaktır ve <b>Z yukarıdır</b>.
-      </div>
+      <p class="note">Ölçüler parçanın kendi eksenlerindedir; silindir, koni ve borunun ekseni <b>Z</b>'dir.
+        <b>Dönüş</b> parçanın konteyner içinde hangi yönlere çevrilebileceğini belirler. Konteynerde Z yukarıdır.</p>
     </div>
 
     <div class="panel">
-      <h2>Algoritma ayarları</h2>
-      <div class="grid" style="grid-template-columns:1fr 1fr">
-        <div class="f"><span>Voksel çözünürlüğü (mm)</span>
-          <input type="number" id="cell" min="0.5" step="any" value="5"></div>
-        <div class="f"><span>Eniyileme hedefi</span>
+      <h2>Yerleşim ayarları</h2>
+      <div class="fields two">
+        <label class="f">Hedef
           <select id="obj">
+            <option value="minz">En az kullanılan hacim (Z)</option>
             <option value="fill">En yüksek doluluk</option>
             <option value="count">En çok parça yerleşsin</option>
-            <option value="minz">En az kullanılan hacim (Z)</option>
             <option value="cog">En düşük ağırlık merkezi</option>
-          </select></div>
-        <div class="f"><span>Optimizasyon süresi</span>
+          </select></label>
+        <label class="f">Arama süresi
           <select id="budget">
             <option value="0">Kapalı — tek geçiş</option>
-            <option value="3" selected>Hızlı — 3 sn</option>
+            <option value="3">Hızlı — 3 sn</option>
             <option value="10">Normal — 10 sn</option>
             <option value="30">Derin — 30 sn</option>
-          </select></div>
-        <div class="f"><span>Sıralama</span>
-          <select id="order">
-            <option value="vol">Hacim: büyükten küçüğe</option>
-            <option value="bbox">Sınır kutusu: büyükten küçüğe</option>
-            <option value="height">Yükseklik: büyükten küçüğe</option>
-            <option value="list">Liste sırası</option>
-          </select></div>
-        <label class="chk"><input type="checkbox" id="autoCell" checked> Çözünürlüğü otomatik belirle</label>
-        <div class="f"><span>Serbest dönüş açı adımı</span>
-          <select id="freeStep" title="90'ı tam bölen adımlar kullanılır; aksi halde şekil simetrileri elenemez">
-            <option value="90">90° — kaba, hızlı</option>
-            <option value="45" selected>45° — dengeli</option>
-            <option value="30">30° — ince, yavaş</option>
-          </select></div>
-        <label class="chk"><input type="checkbox" id="gap"> Parçalar arası en az 1 voksel boşluk</label>
+          </select></label>
+        <label class="f">Alttan destek
+          <select id="support" title="Parçanın tabanının en az ne kadarı zemine veya başka parçaya oturmalı">
+            <option value="0">Aranmaz</option>
+            <option value="50">En az %50</option>
+            <option value="75">En az %75</option>
+            <option value="100">Tam (%100)</option>
+          </select></label>
+        <label class="f">Parçalar arası boşluk (mm)
+          <input type="number" id="clearance" min="0" step="any" inputmode="decimal"></label>
       </div>
-      <div id="gridInfo" style="margin-top:8px;font-size:12px;color:var(--muted)"></div>
+      <details id="advanced">
+        <summary>Gelişmiş</summary>
+        <div class="fields two">
+          <label class="f">Voksel çözünürlüğü (mm)
+            <input type="number" id="cell" min="0.05" step="any" inputmode="decimal"></label>
+          <label class="f">Serbest dönüş açı adımı
+            <select id="freeStep">
+              <option value="90">90° — kaba, hızlı</option>
+              <option value="45">45° — dengeli</option>
+              <option value="30">30° — ince, yavaş</option>
+            </select></label>
+          <label class="chk"><input type="checkbox" id="autoCell"> Çözünürlüğü otomatik seç</label>
+          <label class="f">Tek geçişte sıralama
+            <select id="order">
+              <option value="vol">Hacim: büyükten küçüğe</option>
+              <option value="bbox">Sınır kutusu: büyükten küçüğe</option>
+              <option value="base">Taban alanı: büyükten küçüğe</option>
+              <option value="height">En uzun kenar: büyükten küçüğe</option>
+              <option value="list">Liste sırası</option>
+            </select></label>
+        </div>
+      </details>
+      <p class="note" id="gridInfo"></p>
     </div>
   </section>
 
-  <!-- SAĞ SÜTUN -->
-  <section>
+  <section class="outputs" aria-label="Sonuç">
     <div class="panel">
-      <h2>Sonuç</h2>
-      <div id="stats">
-        <div class="card fill"><div class="lbl">Doluluk</div><div class="val" id="sFill">—</div></div>
-        <div class="card ok"><div class="lbl">Yerleşen</div><div class="val" id="sPlaced">—</div></div>
-        <div class="card bad"><div class="lbl">Yerleşmeyen</div><div class="val" id="sLeft">—</div></div>
-        <div class="card"><div class="lbl">Boş hacim</div><div class="val" id="sFree">—</div></div>
-        <div class="card"><div class="lbl" title="Tabandan en üst parçanın tepesine">Yığın yüks.</div><div class="val" id="sTop">—</div></div>
-        <div class="card"><div class="lbl" title="Girilen kütlelerle hesaplanır. Boş kütle alanlarında 1 kg/L yoğunluk varsayılır.">Ağırlık mrk.</div><div class="val" id="sCog">—</div></div>
+      <div id="viewwrap">
+        <canvas id="view" tabindex="0" role="img" aria-label="Yerleşimin 3B görünümü. Ok tuşları döndürür, artı ve eksi yakınlaştırır, sıfır görünümü sıfırlar."></canvas>
+        <div id="axes" aria-hidden="true"><span></span><span></span><span></span></div>
+        <div id="pickInfo" hidden></div>
+        <div id="hint">Sürükle: döndür · Tekerlek: yakınlaştır · Sağ tık veya Shift: kaydır · Tıkla: parça bilgisi</div>
       </div>
-      <div class="card"><div class="lbl">Kullanılan hacim (Z)</div><div class="val" id="sEnvelope">—</div></div>
-      <div id="msg">Ölçüleri girip <b>Yerleştir</b>’e basın.</div>
-      <canvas id="curve" class="hidden" title="En iyi puanın deneme başına seyri"></canvas>
-      <div class="legend" id="legend"></div>
+      <div class="viewbar">
+        <div class="seg" role="group" aria-label="Bakış yönü">
+          <button data-look="iso">3B</button><button data-look="top">Üst</button><button data-look="front">Ön</button><button data-look="side">Yan</button>
+        </div>
+        <label class="f">Yükleme adımı <output id="stepOut">—</output><input type="range" id="step" min="0" max="0" value="0" disabled></label>
+        <label class="f">Kesit yüksekliği <output id="cutOut"></output><input type="range" id="cut" min="0" max="100" value="100"></label>
+        <label class="f">Opaklık<input type="range" id="alpha" min="15" max="100" value="100"></label>
+        <label class="chk"><input type="checkbox" id="wire" checked> Kenarlar</label>
+      </div>
     </div>
 
     <div class="panel">
-      <h2>3B Görünüm</h2>
-      <div id="viewwrap">
-        <canvas id="view"></canvas>
-        <div id="hint">Sürükle: döndür · Tekerlek: yakınlaştır · Sağ tık sürükle: kaydır</div>
-      </div>
-      <div class="viewbar">
-        <div class="f"><span>Kesit yüksekliği (Z)</span><input type="range" id="cut" min="0" max="100" value="100"></div>
-        <div class="f"><span>Saydamlık</span><input type="range" id="alpha" min="20" max="100" value="100"></div>
-        <label class="chk"><input type="checkbox" id="wire" checked> Kenar çizgileri</label>
-        <button id="btnView">Görünümü sıfırla</button>
+      <h2>Sonuç</h2>
+      <div id="progress" hidden><div></div></div>
+      <p id="msg" role="status" aria-live="polite"></p>
+      <dl id="stats">
+        <div><dt>Yerleşen parça</dt><dd id="sPlaced"></dd><small id="sPlacedSub"></small></div>
+        <div><dt>Yığın yüksekliği</dt><dd id="sTop"></dd><small id="sTopSub"></small></div>
+        <div><dt>Kullanılan hacim (Z)</dt><dd id="sEnv"></dd><small id="sEnvSub"></small></div>
+        <div><dt>Konteyner doluluğu</dt><dd id="sFill"></dd><small id="sFillSub"></small></div>
+        <div><dt>Toplam kütle</dt><dd id="sMass"></dd><small id="sMassSub"></small></div>
+        <div><dt>Ağırlık merkezi (Z)</dt><dd id="sCog"></dd><small id="sCogSub"></small></div>
+      </dl>
+      <canvas id="curve" hidden role="img" aria-label="En iyi sonucun arama süresince seyri"></canvas>
+      <div id="legend"></div>
+    </div>
+
+    <div class="panel" id="planPanel" hidden>
+      <div class="head"><h2>Yerleşim planı</h2><button id="btnCsv">CSV indir</button></div>
+      <p class="note">Alttan üste sıralıdır. X, Y, Z parçanın konteynerin sol-ön-alt köşesine en yakın noktasıdır; ΔX, ΔY, ΔZ kapladığı yerdir (mm).</p>
+      <div class="scroll" tabindex="0" role="region" aria-label="Yerleşim planı tablosu">
+        <table><thead><tr><th>#</th><th>Parça</th><th>X</th><th>Y</th><th>Z</th><th>ΔX</th><th>ΔY</th><th>ΔZ</th></tr></thead><tbody id="plan"></tbody></table>
       </div>
     </div>
   </section>
 </main>
 
 <script src="packing-core.js"></script>
-<script>
-"use strict";
-const VERSION = "2026.09.06.01";   // Yıl.Ay.Gün.Saat.Dakika
-document.getElementById('ver').textContent = "v" + VERSION;
-const $ = id => document.getElementById(id);
-const engine = createPackingEngine();
-const { SHAPES, bbox, volume, inside, validateState } = engine;
-const TAU = Math.PI * 2;
-/* ============================================================
-   DURUM
-   ============================================================ */
-const PALETTE = ["#4da3ff","#ffb454","#57d38c","#ff6b6b","#c07bff",
-                 "#3fd0d0","#ffe066","#ff8fb1","#7ea6ff","#9ad14b"];
-let state = null;
-let result = null;      // { placed:[], unplaced:[], grid:{...} }
-let history = [];       // seçilen hedefin deneme başına seyri
-
-const ROTMODES = { none:"Yok", axis90:"90°", free:"Serbest" };
-
-// Hedefler motor içinde öncelik sırasına göre karşılaştırılır.
-const OBJECTIVES = {
-  fill:{name:"doluluk"}, count:{name:"parça sayısı"},
-  minz:{name:"Z yönünde kullanılan hacim"}, cog:{name:"ağırlık merkezi"}
-};
-let activeWorker=null, workerUrl=null, runStarted=0;
-function releaseWorker(){
-  if(activeWorker) activeWorker.terminate();
-  if(workerUrl) URL.revokeObjectURL(workerUrl);
-  activeWorker=null;workerUrl=null;
-  $("btnPack").disabled=false;
-  $("btnStop").classList.add("hidden");
-}
-function invalidateResult(){
-  if(activeWorker) releaseWorker();
-  result=null;history=[];
-  for(const id of ['sFill','sPlaced','sLeft','sFree','sTop','sCog','sEnvelope']) $(id).textContent='—';
-  $("legend").replaceChildren();$("curve").classList.add('hidden');
-  setMsg('Girdiler değişti. Yeni ölçülerle yeniden yerleştirin.');
-  rebuildScene();
-}
-
-function defaultState(){
-  return {
-    container: { shape:"box", p:[600,400,400] },
-    items: [
-      { name:"Kutu A",  shape:"box",      p:[200,150,100], qty:4, rot:"axis90", color:PALETTE[0] },
-      { name:"Silindir",shape:"cylinder", p:[120,220,0],   qty:3, rot:"axis90", color:PALETTE[1] },
-      { name:"Küre",    shape:"sphere",   p:[130,0,0],     qty:2, rot:"axis90", color:PALETTE[2] },
-    ],
-    cell: 5, autoCell:true, order:"vol", obj:"minz", budget:3, freeStep:45, gap:false
-  };
-}
-
-// Eski kayıtlar: global `rot` bayrağını parça bazlı moda çevir
-function migrate(s){
-  if (!s || !s.container || !Array.isArray(s.items)) throw new Error("Geçersiz proje dosyası.");
-  const legacy = s.rot === false ? "none" : "axis90";
-  s.items.forEach(it => { if (!it || typeof it !== "object") throw new Error("Geçersiz parça."); if (!Object.hasOwn(ROTMODES,it.rot)) it.rot = legacy; });
-  delete s.rot;
-  if (typeof s.autoCell !== "boolean") s.autoCell = false;   // elle girilmiş değeri koru
-  if (![90,45,30].includes(s.freeStep)) s.freeStep = 45;
-  if (!Object.hasOwn(OBJECTIVES,s.obj)) s.obj = "minz";
-  if (s.effort != null){ s.budget = s.effort > 0 ? 3 : 0; delete s.effort; }   // eski deneme sayısı → süre
-  if (![0,3,10,30].includes(s.budget)) s.budget = 3;
-  return s;
-}
-
-let loadWarning="";
-function load(){
-  try {
-    const raw = localStorage.getItem("packing3d");
-    if (raw){ const s = JSON.parse(raw); return validateState(migrate(s)); }
-  } catch(e){loadWarning="Saklanan veri okunamadı; örnek proje açıldı. Önceki kayıt yeni bir düzenlemeye kadar korunur.";}
-  return defaultState();
-}
-function save(){
-  invalidateResult();
-  let valid;
-  try{valid=validateState(state);}catch(err){setMsg(escapeHtml(err.message),'err');return;}
-  try{localStorage.setItem('packing3d',JSON.stringify(valid));}
-  catch(err){setMsg('Veriler tarayıcıya kaydedilemedi. JSON dışa aktar ile yedekleyin.','warn');}
-}
-
-/* ============================================================
-   ARAYÜZ
-   ============================================================ */
-// Konteyner olarak kullanılabilen şekiller
-const CONTAINERS = {
-  box:      ["En (X)","Boy (Y)","Yükseklik (Z)"],
-  cylinder: ["Çap (XY)","Yükseklik (Z)",null],
-  tube:     ["Dış çap (XY)","İç çap (XY)","Yükseklik (Z)"],
-};
-
-function syncContainerFields(){
-  const sh = state.container.shape;
-  const labels = CONTAINERS[sh];
-  ["cf0","cf1","cf2"].forEach((id,i) => {
-    const el = $(id);
-    if (labels[i] == null){ el.style.visibility = "hidden"; }
-    else { el.style.visibility = "visible"; el.querySelector("span").textContent = labels[i]; }
-  });
-  $("cShape").value = sh;
-  $("cA").value = state.container.p[0] || "";
-  $("cB").value = state.container.p[1] || "";
-  $("cC").value = state.container.p[2] || "";
-  $("cVol").textContent = fmtVol(containerVolume());
-}
-
-// Listedeki sırayı değiştir. "Liste sırası" seçiliyken bu sıra doğrudan
-// yerleştirme önceliğidir: baştaki parça konteynerin en alt köşesini alır.
-function moveItem(from, to){
-  if (from === to || to < 0 || to >= state.items.length) return;
-  const [it] = state.items.splice(from, 1);
-  state.items.splice(to, 0, it);
-  save(); renderRows(); updateSummary();
-}
-
-let dragFrom = null;
-
-function renderRows(){
-  const host = $("rows");
-  host.innerHTML = "";
-  host.classList.toggle("active", state.order === "list");
-  const last = state.items.length - 1;
-  state.items.forEach((it, idx) => {
-    const row = document.createElement("div");
-    row.className = "row";
-    const flds = SHAPES[it.shape].fields;
-    row.innerHTML = `
-      <div class="ord" draggable="true" title="Sürükleyerek taşıyın">
-        <span class="idx">${idx+1}</span>
-        <span class="arr">
-          <button class="mv" data-d="-1" title="Yukarı taşı"${idx === 0 ? " disabled" : ""}>▲</button>
-          <button class="mv" data-d="1" title="Aşağı taşı"${idx === last ? " disabled" : ""}>▼</button>
-        </span>
-      </div>
-      <input value="${escapeHtml(it.name)}" data-k="name">
-      <select data-k="shape">${Object.entries(SHAPES).map(([k,v]) =>
-        `<option value="${k}"${k===it.shape?" selected":""}>${v.name}</option>`).join("")}</select>
-      ${[0,1,2].map(n => flds[n]
-        ? `<div class="f dim"><input type="number" min="0" step="any" data-k="p${n}"
-             value="${it.p[n]||""}"><span>${flds[n]}</span></div>`
-        : `<div class="f dim off"></div>`).join("")}
-      <select data-k="rot" title="Bu parçanın hangi yönelimlerde denenebileceği">${
-        Object.entries(ROTMODES).map(([k,v]) =>
-          `<option value="${k}"${k===it.rot?" selected":""}>${v}</option>`).join("")}</select>
-      <input type="number" min="1" step="1" data-k="qty" value="${it.qty}">
-      <input type="number" min="0.000001" step="any" data-k="mass" placeholder="Oto" title="Bir parçanın kütlesi (kg). Boşsa 1 kg/L eşit yoğunluk kullanılır." value="${it.mass ?? ''}">
-      <input type="color" data-k="color" value="${it.color}">
-      <button class="del" title="Sil">✕</button>`;
-    row.querySelectorAll("[data-k]").forEach(el => {
-      el.addEventListener("change", () => {
-        const k = el.dataset.k;
-        if (k === "name") it.name = el.value;
-        else if (k === "shape"){ it.shape = el.value; renderRows(); }
-        else if (k === "rot") it.rot = el.value;
-        else if (k === "color") it.color = el.value;
-        else if (k === "mass") it.mass = el.value === "" ? null : Number(el.value);
-        else if (k === "qty") it.qty = Math.max(1, Math.round(+el.value || 1));
-        else it.p[+k[1]] = +el.value || 0;
-        save(); updateSummary();
-      });
-    });
-    row.querySelectorAll(".mv").forEach(b =>
-      b.addEventListener("click", () => moveItem(idx, idx + (+b.dataset.d))));
-
-    row.querySelector(".del").addEventListener("click", () => {
-      state.items.splice(idx,1); save(); renderRows(); updateSummary();
-    });
-
-    // sürükle-bırak ile yeniden sıralama
-    const grip = row.querySelector(".ord");
-    grip.addEventListener("dragstart", e => {
-      dragFrom = idx; row.classList.add("dragging");
-      e.dataTransfer.effectAllowed = "move";
-      e.dataTransfer.setData("text/plain", String(idx));   // Firefox sürüklemeyi başlatmaz
-    });
-    grip.addEventListener("dragend", () => { row.classList.remove("dragging"); dragFrom = null; });
-    row.addEventListener("dragover", e => {
-      if (dragFrom === null || dragFrom === idx) return;
-      e.preventDefault(); e.dataTransfer.dropEffect = "move";
-      row.classList.add("drop");
-    });
-    row.addEventListener("dragleave", () => row.classList.remove("drop"));
-    row.addEventListener("drop", e => {
-      e.preventDefault(); row.classList.remove("drop");
-      if (dragFrom !== null) moveItem(dragFrom, idx);
-      dragFrom = null;
-    });
-
-    host.appendChild(row);
-  });
-}
-
-function updateSummary(){
-  const n = state.items.reduce((s,i) => s + i.qty, 0);
-  const v = state.items.reduce((s,i) => s + volume(i.shape, i.p) * i.qty, 0);
-  $("itemSum").innerHTML = `${n} parça · toplam ${fmtVol(v)}` +
-    (state.order === "list"
-      ? ` · <span style="color:var(--accent)">yerleşim sırası listedeki sıradır</span>` : "");
-  $("cVol").textContent = fmtVol(containerVolume());
-  applyAutoCell();
-  updateGridInfo();
-}
-
-function containerVolume(){ const c = state.container; return volume(c.shape, c.p); }
-function containerBBox(){  const c = state.container; return bbox(c.shape, c.p); }
-
-/* ---------- Otomatik çözünürlük ----------
-   İki kısıt var:
-   a) İncelik  — en ince parça özelliğini ~AUTO_SPAN voksel boyunca çözebilmeliyiz,
-                 yoksa o parça biçimini yitirir.
-   b) Bütçe    — toplam voksel sayısı AUTO_BUDGET'i aşmamalı, yoksa hesap sürünür.
-   Hangisi daha kaba bir hücre gerektiriyorsa o kazanır.                        */
-const AUTO_SPAN = 8, AUTO_BUDGET = 1_200_000;
-const CELL_LADDER = [0.5,0.75,1,1.5,2,2.5,3,4,5,6,8,10,12,15,20,25,30,40,50];
-
-// Bütçe kısıtı: hedeften daha kaba olmalı → yukarı yuvarla
-function niceUp(v){
-  for (const s of CELL_LADDER) if (v <= s) return s;
-  return Math.ceil(v/10)*10;
-}
-// İncelik kısıtı: hedeften daha ince olmalı → aşağı yuvarla
-function niceDown(v){
-  let out = CELL_LADDER[0];
-  for (const s of CELL_LADDER) if (s <= v) out = s;
-  return out;
-}
-
-function autoCell(){
-  const [W,D,H] = containerBBox();
-  const live = state.items.filter(it => it.qty > 0 && volume(it.shape, it.p) > 0);
-  const budget = niceUp(Math.cbrt(W*D*H / AUTO_BUDGET));
-  if (!live.length) return { cell:budget, bound:"bütçe", detail:budget, budget };
-  let dmin = Infinity;
-  for (const it of live){
-    for (const d of bbox(it.shape, it.p)) if (d > 0) dmin = Math.min(dmin, d);
-    // Boruda asıl ince özellik et kalınlığıdır, dış ölçüler değil
-    if (it.shape === "tube"){
-      const t = (it.p[0] - it.p[1])/2;
-      if (t > 0) dmin = Math.min(dmin, t);
-    }
-  }
-  const detail = niceDown(dmin / AUTO_SPAN);
-  return detail >= budget
-    ? { cell:detail, bound:"incelik", detail, budget }
-    : { cell:budget, bound:"bütçe",   detail, budget };
-}
-
-function applyAutoCell(){
-  const auto = $("autoCell").checked;
-  $("cell").disabled = auto;
-  if (auto){ state.cell = autoCell().cell; $("cell").value = state.cell; }
-}
-
-function updateGridInfo(){
-  const cs = +$("cell").value || 5;
-  const [W,D,H] = containerBBox();
-  const nx = Math.floor(W/cs), ny = Math.floor(D/cs), nz = Math.floor(H/cs);
-  const total = nx*ny*nz;
-  let note = "";
-  if ($("autoCell").checked){
-    const a = autoCell();
-    note = ` · <b>${a.cell} mm</b> otomatik (${a.bound} kısıtı)`;
-    if (a.bound === "bütçe" && a.detail < a.cell)
-      note += ` — <span style="color:var(--accent2)">en ince parça ${a.detail} mm isterdi;` +
-              ` bütçe için kabalaştırıldı, ince parçalar isabetsiz yerleşebilir</span>`;
-  }
-  $("gridInfo").innerHTML = `Izgara: <b>${nx}×${ny}×${nz}</b> = ${total.toLocaleString("tr")} voksel${note}` +
-    (total > 1_500_000 ? ` — <span style="color:var(--danger)">çok yüksek, çözünürlüğü büyütün</span>`
-     : total < 500 ? ` — <span style="color:var(--accent2)">çok kaba, sonuç isabetsiz olabilir</span>` : "");
-}
-
-function fmtVol(v){
-  if (!isFinite(v) || v <= 0) return "—";
-  const L = v / 1e6;                       // mm³ → litre (dm³)
-  return L >= 1 ? L.toFixed(2).replace(".",",") + " L"
-                : (v/1000).toFixed(1).replace(".",",") + " cm³";
-}
-function escapeHtml(s){ return String(s).replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c])); }
-
-/* ============================================================
-   VOKSELLEŞTİRME
-   ============================================================ */
-// Şekli R yönelimiyle doğrudan vokselleştirir (R: yerel → dünya).
-// Maskeyi döndürmek yerine döndürülmüş ızgarayı örnekliyoruz; böylece
-// 90°'nin katı olmayan açılarda da bozulma olmadan çalışır.
-let SEG = 20, RINGS = 12;
-function setDetail(n){
-  if (n > 120){ SEG = 8;  RINGS = 5; }
-  else if (n > 60){ SEG = 12; RINGS = 7; }
-  else if (n > 25){ SEG = 16; RINGS = 9; }
-  else { SEG = 20; RINGS = 12; }
-}
-function meshFor(shape, p){
-  const V = [], T = [];
-  const [a,b,c] = p;
-  const push = (x,y,z) => (V.push([x,y,z]), V.length - 1);
-  if (shape === "box"){
-    const hx = a/2, hy = b/2, hz = c/2;
-    const idx = [];
-    for (const sz of [-hz,hz]) for (const sy of [-hy,hy]) for (const sx of [-hx,hx]) idx.push(push(sx,sy,sz));
-    // 0..7: (x,y,z) bit sırası x en düşük
-    const quads = [[0,1,3,2],[4,6,7,5],[0,4,5,1],[2,3,7,6],[0,2,6,4],[1,5,7,3]];
-    for (const q of quads){ T.push([q[0],q[1],q[2]]); T.push([q[0],q[2],q[3]]); }
-  } else if (shape === "cylinder" || shape === "cone" || shape === "tube"){
-    const isCone = shape === "cone";
-    const isTube = shape === "tube";
-    const R  = isTube ? a/2 : a/2;
-    const Ri = isTube ? b/2 : 0;
-    const h  = isTube ? c : b;
-    const hz = h/2;
-    if (isCone){
-      const apex = push(0,0,hz);
-      const base = [];
-      for (let s = 0; s < SEG; s++){
-        const t = s/SEG*TAU;
-        base.push(push(R*Math.cos(t), R*Math.sin(t), -hz));
-      }
-      const cen = push(0,0,-hz);
-      for (let s = 0; s < SEG; s++){
-        const n = (s+1)%SEG;
-        T.push([apex, base[s], base[n]]);
-        T.push([cen, base[n], base[s]]);
-      }
-    } else {
-      const top = [], bot = [], topI = [], botI = [];
-      for (let s = 0; s < SEG; s++){
-        const t = s/SEG*TAU, cx = Math.cos(t), sy = Math.sin(t);
-        top.push(push(R*cx, R*sy,  hz));
-        bot.push(push(R*cx, R*sy, -hz));
-        if (isTube){ topI.push(push(Ri*cx, Ri*sy, hz)); botI.push(push(Ri*cx, Ri*sy, -hz)); }
-      }
-      for (let s = 0; s < SEG; s++){
-        const n = (s+1)%SEG;
-        T.push([top[s], bot[s], bot[n]]); T.push([top[s], bot[n], top[n]]);   // dış yüzey
-        if (isTube){
-          T.push([topI[s], botI[n], botI[s]]); T.push([topI[s], topI[n], botI[n]]); // iç yüzey
-          T.push([top[s], top[n], topI[n]]);   T.push([top[s], topI[n], topI[s]]);  // üst halka
-          T.push([bot[s], botI[n], bot[n]]);   T.push([bot[s], botI[s], botI[n]]);  // alt halka
-        }
-      }
-      if (!isTube){
-        const ct = push(0,0,hz), cb = push(0,0,-hz);
-        for (let s = 0; s < SEG; s++){
-          const n = (s+1)%SEG;
-          T.push([ct, top[s], top[n]]);
-          T.push([cb, bot[n], bot[s]]);
-        }
-      }
-    }
-  } else if (shape === "sphere"){
-    const R = a/2;
-    const grid = [];
-    for (let r = 0; r <= RINGS; r++){
-      const phi = r/RINGS*Math.PI, row = [];
-      for (let s = 0; s < SEG; s++){
-        const t = s/SEG*TAU;
-        row.push(push(R*Math.sin(phi)*Math.cos(t), R*Math.sin(phi)*Math.sin(t), R*Math.cos(phi)));
-      }
-      grid.push(row);
-    }
-    for (let r = 0; r < RINGS; r++)
-      for (let s = 0; s < SEG; s++){
-        const n = (s+1)%SEG;
-        T.push([grid[r][s], grid[r+1][s], grid[r+1][n]]);
-        T.push([grid[r][s], grid[r+1][n], grid[r][n]]);
-      }
-  }
-  return { V, T };
-}
-
-/* ============================================================
-   3B ÇİZİCİ (bağımlılıksız, ressam algoritması)
-   ============================================================ */
-const cv = $("view"), ctx = cv.getContext("2d");
-const cam = { yaw:-0.9, pitch:0.55, dist:1200, panX:0, panY:0, target:[0,0,0] };
-let scene = { tris:[], lines:[], zMin:0, zMax:1 };
-
-function rebuildScene(){
-  const tris = [], lines = [];
-  const c = state.container, bb = containerBBox();
-  const [W,D,H] = bb;
-
-  // Konteyner tel kafes
-  if (c.shape === "box"){
-    const hx = W/2, hy = D/2, hz = H/2;
-    const pts = [];
-    for (const sz of [-hz,hz]) for (const sy of [-hy,hy]) for (const sx of [-hx,hx]) pts.push([sx,sy,sz]);
-    const E = [[0,1],[1,3],[3,2],[2,0],[4,5],[5,7],[7,6],[6,4],[0,4],[1,5],[2,6],[3,7]];
-    for (const e of E) lines.push([pts[e[0]], pts[e[1]]]);
-  } else {
-    const hz = H/2;
-    // silindir: tek yarıçap · boru: dış + iç yarıçap
-    const radii = c.shape === "tube" ? [c.p[0]/2, c.p[1]/2] : [c.p[0]/2];
-    for (const R of radii){
-      if (R <= 0) continue;
-      for (const z of [-hz,hz]){
-        let prev = null;
-        for (let s = 0; s <= 48; s++){
-          const t = s/48*TAU, pt = [R*Math.cos(t), R*Math.sin(t), z];
-          if (prev) lines.push([prev, pt]);
-          prev = pt;
-        }
-      }
-      for (let s = 0; s < 8; s++){
-        const t = s/8*TAU;
-        lines.push([[R*Math.cos(t), R*Math.sin(t), -hz], [R*Math.cos(t), R*Math.sin(t), hz]]);
-      }
-    }
-  }
-
-  if (result){
-    setDetail(result.placed.length);
-    for (const pl of result.placed){
-      const { V, T } = meshFor(pl.shape, pl.p);
-      const R = pl.R || [[1,0,0],[0,1,0],[0,0,1]];
-      const W3 = V.map(v => [
-        R[0][0]*v[0] + R[0][1]*v[1] + R[0][2]*v[2] + pl.pos[0],
-        R[1][0]*v[0] + R[1][1]*v[1] + R[1][2]*v[2] + pl.pos[1],
-        R[2][0]*v[0] + R[2][1]*v[1] + R[2][2]*v[2] + pl.pos[2],
-      ]);
-      const col = hexToRgb(pl.color);
-      for (const t of T){
-        const A = W3[t[0]], B = W3[t[1]], C = W3[t[2]];
-        tris.push({ A, B, C, col, cz:(A[2]+B[2]+C[2])/3 });
-      }
-    }
-  }
-  scene = { tris, lines, zMin:-H/2, zMax:H/2 };
-  draw();
-}
-
-function hexToRgb(h){
-  const n = parseInt(h.slice(1), 16);
-  return [(n>>16)&255, (n>>8)&255, n&255];
-}
-
-function resize(){
-  const r = cv.getBoundingClientRect();
-  const dpr = Math.min(2, window.devicePixelRatio || 1);
-  cv.width = Math.max(1, Math.round(r.width*dpr));
-  cv.height = Math.max(1, Math.round(r.height*dpr));
-  ctx.setTransform(dpr,0,0,dpr,0,0);
-  draw();
-}
-
-function draw(){
-  const r = cv.getBoundingClientRect();
-  const w = r.width, h = r.height;
-  ctx.clearRect(0,0,w,h);
-  ctx.fillStyle = "#0b1020"; ctx.fillRect(0,0,w,h);
-
-  // Kamera
-  const cp = Math.cos(cam.pitch), sp = Math.sin(cam.pitch);
-  const cy = Math.cos(cam.yaw),   sy = Math.sin(cam.yaw);
-  const eye = [ cam.target[0] + cam.dist*cp*cy,
-                cam.target[1] + cam.dist*cp*sy,
-                cam.target[2] + cam.dist*sp ];
-  const f = norm([cam.target[0]-eye[0], cam.target[1]-eye[1], cam.target[2]-eye[2]]);
-  const rt = norm(cross(f, [0,0,1]));
-  const up = cross(rt, f);
-  const scale = (h/2) / Math.tan(0.45/2*Math.PI/2);   // ~40° dikey görüş açısı
-
-  const proj = p => {
-    const dx = p[0]-eye[0], dy = p[1]-eye[1], dz = p[2]-eye[2];
-    const X = dx*rt[0] + dy*rt[1] + dz*rt[2];
-    const Y = dx*up[0] + dy*up[1] + dz*up[2];
-    const Z = dx*f[0]  + dy*f[1]  + dz*f[2];
-    if (Z <= 1) return null;
-    return [w/2 + X*scale/Z + cam.panX, h/2 - Y*scale/Z + cam.panY, Z];
-  };
-
-  // Kesit filtresi
-  const cut = scene.zMin + (scene.zMax - scene.zMin) * (+$("cut").value / 100);
-  const alpha = +$("alpha").value / 100;
-  const showWire = $("wire").checked;
-
-  // Üçgenleri kameraya göre uzaktan yakına sırala
-  const list = [];
-  for (const t of scene.tris){
-    if (t.cz > cut) continue;
-    const cx = (t.A[0]+t.B[0]+t.C[0])/3 - eye[0];
-    const cyy = (t.A[1]+t.B[1]+t.C[1])/3 - eye[1];
-    const czz = (t.A[2]+t.B[2]+t.C[2])/3 - eye[2];
-    t._d = cx*cx + cyy*cyy + czz*czz;
-    list.push(t);
-  }
-  list.sort((a,b) => b._d - a._d);
-
-  const L = norm([0.45, 0.35, 0.82]);
-  ctx.lineJoin = "round";
-  for (const t of list){
-    const a = proj(t.A), b = proj(t.B), c = proj(t.C);
-    if (!a || !b || !c) continue;
-    let n = cross([t.B[0]-t.A[0], t.B[1]-t.A[1], t.B[2]-t.A[2]],
-                  [t.C[0]-t.A[0], t.C[1]-t.A[1], t.C[2]-t.A[2]]);
-    n = norm(n);
-    // Kameraya bakacak şekilde çevir
-    const toEye = [eye[0]-t.A[0], eye[1]-t.A[1], eye[2]-t.A[2]];
-    if (n[0]*toEye[0] + n[1]*toEye[1] + n[2]*toEye[2] < 0) n = [-n[0],-n[1],-n[2]];
-    const lam = 0.32 + 0.68 * Math.max(0, n[0]*L[0] + n[1]*L[1] + n[2]*L[2]);
-    ctx.fillStyle = `rgba(${Math.round(t.col[0]*lam)},${Math.round(t.col[1]*lam)},${Math.round(t.col[2]*lam)},${alpha})`;
-    ctx.beginPath();
-    ctx.moveTo(a[0],a[1]); ctx.lineTo(b[0],b[1]); ctx.lineTo(c[0],c[1]); ctx.closePath();
-    ctx.fill();
-    if (showWire){
-      ctx.strokeStyle = `rgba(0,0,0,${0.25*alpha})`;
-      ctx.lineWidth = 0.6;
-      ctx.stroke();
-    }
-  }
-
-  // Konteyner tel kafesi
-  ctx.strokeStyle = "rgba(120,160,220,0.65)";
-  ctx.lineWidth = 1.1;
-  ctx.beginPath();
-  for (const l of scene.lines){
-    const a = proj(l[0]), b = proj(l[1]);
-    if (!a || !b) continue;
-    ctx.moveTo(a[0],a[1]); ctx.lineTo(b[0],b[1]);
-  }
-  ctx.stroke();
-}
-
-function cross(a,b){ return [a[1]*b[2]-a[2]*b[1], a[2]*b[0]-a[0]*b[2], a[0]*b[1]-a[1]*b[0]]; }
-function norm(v){ const L = Math.hypot(v[0],v[1],v[2]) || 1; return [v[0]/L, v[1]/L, v[2]/L]; }
-
-function resetView(){
-  const bb = containerBBox();
-  cam.yaw = -0.9; cam.pitch = 0.55; cam.panX = 0; cam.panY = 0;
-  cam.dist = Math.max(...bb) * 2.4 + 100;
-  cam.target = [0,0,0];
-  draw();
-}
-
-/* fare / dokunma */
-let drag = null;
-cv.addEventListener("pointerdown", e => {
-  drag = { x:e.clientX, y:e.clientY, btn:e.button };
-  cv.setPointerCapture(e.pointerId); cv.classList.add("drag");
-});
-cv.addEventListener("pointermove", e => {
-  if (!drag) return;
-  const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
-  drag.x = e.clientX; drag.y = e.clientY;
-  if (drag.btn === 2 || e.shiftKey){ cam.panX += dx; cam.panY += dy; }
-  else {
-    cam.yaw -= dx * 0.008;
-    cam.pitch = Math.max(-1.5, Math.min(1.5, cam.pitch + dy * 0.008));
-  }
-  draw();
-});
-cv.addEventListener("pointerup", () => { drag = null; cv.classList.remove("drag"); });
-cv.addEventListener("contextmenu", e => e.preventDefault());
-cv.addEventListener("wheel", e => {
-  e.preventDefault();
-  cam.dist = Math.max(20, cam.dist * (e.deltaY > 0 ? 1.1 : 0.9));
-  draw();
-}, { passive:false });
-
-/* ============================================================
-   ÇALIŞTIRMA
-   ============================================================ */
-// Çalışan motor arayüzden bağımsız bir worker içinde yürütülür.
-function readSettings(){
-  state.autoCell = $("autoCell").checked;
-  state.cell = state.autoCell ? autoCell().cell : Math.max(0.5, +$("cell").value || 5);
-  $("cell").value = state.cell;
-  state.order = $("order").value;
-  state.obj = $("obj").value;
-  state.budget = +$("budget").value;
-  state.freeStep = +$("freeStep").value;
-  state.gap = $("gap").checked;
-}
-
-function workerMain(){
-  const engine=createPackingEngine();
-  self.onmessage=e=>{
-    try{engine.optimize(e.data,msg=>self.postMessage(msg));}
-    catch(err){self.postMessage({type:'error',message:err.message});}
-  };
-}
-function runPack(){
-  let snapshot;
-  try{
-    readSettings(); snapshot=validateState(state);
-    if(!snapshot.items.some(it=>it.qty>0)) throw new Error('Listeye en az bir parça ekleyin.');
-  }catch(err){setMsg(escapeHtml(err.message),'err');return;}
-  save(); invalidateResult(); history=[];
-  $("btnPack").disabled=true;$("btnStop").classList.remove('hidden');
-  setMsg('Geometri hazırlanıyor ve yerleşim aranıyor…');
-  runStarted=performance.now();
-  try{
-    const source='"use strict";\n'+createPackingEngine.toString()+'\n('+workerMain.toString()+')();';
-    workerUrl=URL.createObjectURL(new Blob([source],{type:'text/javascript'}));
-    const worker=activeWorker=new Worker(workerUrl);
-    worker.onmessage=e=>{
-      if(activeWorker!==worker) return;
-      const msg=e.data;
-      if(msg.type==='error'){releaseWorker();setMsg(escapeHtml(msg.message),'err');return;}
-      if(msg.result){result=msg.result;result.evals=msg.evals||result.evals;result.improved=msg.improved||result.improved;result.accepted=msg.accepted||result.accepted;}
-      if(msg.type==='progress'){
-        history.push(msg.metric);
-        if(history.length>2000) history=history.filter((_,i)=>i%2===0);
-        setMsg(`${msg.evals} deneme · ${msg.placed} parça · ${(msg.elapsed/1000).toFixed(1)} sn · hedef: ${OBJECTIVES[snapshot.obj].name}`);
-        drawCurve();
-      }else if(msg.type==='done'){
-        releaseWorker(); showResult(Math.round(msg.elapsed));rebuildScene();
-      }
-    };
-    worker.onerror=e=>{if(activeWorker!==worker)return;releaseWorker();setMsg('Hesaplama hatası: '+escapeHtml(e.message),'err');};
-    worker.postMessage(snapshot);
-  }catch(err){releaseWorker();setMsg('Hesaplama başlatılamadı: '+escapeHtml(err.message),'err');}
-}
-function stopPack(){
-  releaseWorker();
-  if(result){showResult(Math.round(performance.now()-runStarted));rebuildScene();setMsg('Durduruldu. Bulunan en iyi yerleşim gösteriliyor.','warn');}
-  else setMsg('Durduruldu. Henüz tamamlanmış bir yerleşim bulunamadı.','warn');
-}
-
-function showResult(ms){
-  const cVol = containerVolume();
-  const placedVol = result.placedVol;
-  const fill = cVol ? placedVol / cVol * 100 : 0;
-  $("sFill").textContent = fill.toFixed(1).replace(".",",") + "%";
-  $("sPlaced").textContent = result.placed.length;
-  $("sLeft").textContent = result.unplaced.length;
-  $("sFree").textContent = fmtVol(Math.max(0, cVol - placedVol));
-  $("sTop").textContent = Math.round(result.topZ) + " mm";
-  $("sEnvelope").textContent = fmtVol(result.envelopeVol);
-  $("sCog").textContent = Math.round(result.cogZ) + " mm";
-
-  const g = result.grid;
-  let m = `Izgara ${g.nx}×${g.ny}×${g.nz} @ ${g.cs} mm · ${result.oriTotal} yönelim · ${ms} ms.`;
-  if (result.evals > 1){
-    // İlk aday ile son en iyi arasındaki fark = eniyilemenin gerçek katkısı
-    const kazanc = result.improved > 1;
-    m = `${result.evals} deneme · ${result.improved} iyileşme` +
-        (result.accepted ? ` · ${result.accepted} arama adımı` : "") +
-        ` · hedef: <b>${OBJECTIVES[state.obj].name}</b>` +
-        (kazanc ? ` · ilk adaydan bu yana iyileşti` : ` · ilk aday zaten en iyisiydi`) +
-        ` · ` + m;
-  }
-  if(state.items.some(it=>it.mass==null)) m += " Kütlesi boş parçalar için 1 kg/L yoğunluk varsayıldı.";
-  if(result.timedOut) m += " Süre sınırında arama tamamlandı.";
-  drawCurve();
-  if (result.unplaced.length){
-    const names = Object.create(null);
-    result.unplaced.forEach(u => names[u.name] = (names[u.name]||0) + 1);
-    m += " Yerleşmeyen: " + Object.entries(names).map(([n,c]) => `${escapeHtml(n)} ×${c}`).join(", ") + ".";
-    setMsg(m, "warn");
-  } else {
-    m += " Tüm parçalar yerleşti.";
-    setMsg(m);
-  }
-
-  const byItem = {};
-  result.placed.forEach(p => { byItem[p.itemIndex] = (byItem[p.itemIndex]||0) + 1; });
-  $("legend").innerHTML = state.items.map((it,i) =>
-    `<div><span class="sw" style="background:${it.color}"></span>${escapeHtml(it.name)} — ${byItem[i]||0}/${it.qty}</div>`
-  ).join("");
-}
-
-function setMsg(t, cls){ const el = $("msg"); el.innerHTML = t; el.className = cls || ""; }
-
-/* İlerleme eğrisi: en iyi puanın deneme sayısına göre seyri. Puanların mutlak
-   değeri hedefe göre çok farklı ölçeklerde (mm³ ile mm), o yüzden görülen
-   en küçük–en büyük aralığına göre normalleştiriyoruz. */
-function drawCurve(){
-  const c = $("curve");
-  if (history.length < 2){ c.classList.add("hidden"); return; }
-  c.classList.remove("hidden");
-  const r = c.getBoundingClientRect();
-  const dpr = Math.min(2, window.devicePixelRatio || 1);
-  c.width = Math.max(1, Math.round(r.width*dpr));
-  c.height = Math.max(1, Math.round(r.height*dpr));
-  const g = c.getContext("2d");
-  g.setTransform(dpr,0,0,dpr,0,0);
-  g.clearRect(0,0,r.width,r.height);
-
-  const mn = Math.min(...history), mx = Math.max(...history);
-  const span = mx - mn || 1, pad = 6;
-  const X = i => pad + i/(history.length-1) * (r.width - 2*pad);
-  const Y = v => r.height - pad - (v - mn)/span * (r.height - 2*pad);
-
-  g.strokeStyle = "#4da3ff"; g.lineWidth = 1.6;
-  g.lineJoin = "round";
-  g.beginPath();
-  history.forEach((v,i) => i ? g.lineTo(X(i), Y(v)) : g.moveTo(X(i), Y(v)));
-  g.stroke();
-  // son nokta
-  g.fillStyle = "#4da3ff";
-  g.beginPath();
-  g.arc(X(history.length-1), Y(history[history.length-1]), 2.5, 0, TAU);
-  g.fill();
-}
-
-/* olaylar */
-// Şekil değişince alanların anlamı kayar (silindirdeki "yükseklik" boruda
-// "iç çap" olur). Anlamsız kalan değerleri makul bir varsayılana çek.
-function fixContainer(){
-  const c = state.container, p = c.p;
-  if (c.shape === "tube"){
-    if (!(p[0] > 0)) p[0] = 500;
-    if (!(p[1] > 0) || p[1] >= p[0]) p[1] = Math.round(p[0]/2);
-    if (!(p[2] > 0)) p[2] = p[0];
-  } else if (c.shape === "cylinder"){
-    if (!(p[0] > 0)) p[0] = 500;
-    if (!(p[1] > 0)) p[1] = p[0];
-  } else {
-    for (let i = 0; i < 3; i++) if (!(p[i] > 0)) p[i] = 400;
-  }
-}
-
-$("cShape").addEventListener("change", () => {
-  state.container.shape = $("cShape").value;
-  fixContainer();
-  save(); syncContainerFields(); updateSummary(); resetView(); rebuildScene();
-});
-["cA","cB","cC"].forEach((id,i) => $(id).addEventListener("change", () => {
-  state.container.p[i] = +$(id).value || 0;
-  save(); updateSummary(); resetView(); rebuildScene();
-}));
-$("btnAdd").addEventListener("click", () => {
-  state.items.push({ name:"Parça " + (state.items.length+1), shape:"box",
-    p:[100,100,100], qty:1, rot:"axis90", color:PALETTE[state.items.length % PALETTE.length] });
-  save(); renderRows(); updateSummary();
-});
-$("order").addEventListener("change", () => {
-  state.order = $("order").value;
-  save();
-  $("rows").classList.toggle("active", state.order === "list");   // sıra numaralarını vurgula
-  updateSummary();
-});
-$("cell").addEventListener("input", () => {invalidateResult();updateGridInfo();});
-$("gap").addEventListener("change", () => {state.gap=$("gap").checked;save();});
-$("autoCell").addEventListener("change", () => {
-  state.autoCell = $("autoCell").checked;
-  save(); applyAutoCell(); updateGridInfo();
-});
-$("freeStep").addEventListener("change", () => { state.freeStep = +$("freeStep").value; save(); });
-$("obj").addEventListener("change", () => { state.obj = $("obj").value; save(); });
-$("budget").addEventListener("change", () => {
-  state.budget = +$("budget").value; save(); syncOrderEnabled();
-});
-$("btnStop").addEventListener("click", stopPack);
-$("btnPack").addEventListener("click", runPack);
-$("btnView").addEventListener("click", resetView);
-["cut","alpha"].forEach(id => $(id).addEventListener("input", draw));
-$("wire").addEventListener("change", draw);
-$("btnReset").addEventListener("click", () => {
-  if (!confirm("Tüm veriler varsayılana dönecek. Emin misiniz?")) return;
-  state = defaultState(); result = null; save(); initUI(); rebuildScene(); resetView();
-  setMsg("Sıfırlandı.");
-});
-$("btnExport").addEventListener("click", () => {
-  readSettings();
-  let valid;
-  try{valid=validateState(state);}catch(err){setMsg(escapeHtml(err.message),"err");return;}
-  const blob = new Blob([JSON.stringify(valid, null, 2)], { type:"application/json" });
-  const a = document.createElement("a");
-  a.href = URL.createObjectURL(blob);
-  a.download = "paketleme.json";
-  a.click();
-  URL.revokeObjectURL(a.href);
-});
-$("btnImport").addEventListener("click", () => $("fileIn").click());
-$("fileIn").addEventListener("change", async e => {
-  const f = e.target.files[0]; if (!f) return;
-  try {
-    if (f.size > 1_000_000) throw new Error("Dosya en fazla 1 MB olabilir.");
-    const s = JSON.parse(await f.text());
-    if (!s.container || !Array.isArray(s.items)) throw new Error("geçersiz dosya");
-    const next = validateState(migrate(s));
-    state = next; result = null; save(); initUI(); resetView(); rebuildScene();
-    setMsg("İçe aktarıldı.");
-  } catch(err){ setMsg("İçe aktarma hatası: " + escapeHtml(err.message), "err"); }
-  e.target.value = "";
-});
-window.addEventListener("resize", resize);
-
-// Arama açıkken dört sıralamayı da denediği için tekil Sıralama seçimi etkisiz kalır
-function syncOrderEnabled(){
-  const on = +$("budget").value > 0;
-  $("order").disabled = on;
-  $("order").title = on
-    ? "Optimizasyon açıkken tüm sıralamalar zaten deneniyor; tek bir sıralamayı zorlamak için süreyi Kapalı yapın."
-    : "";
-}
-
-function initUI(){
-  $("cell").value = state.cell;
-  $("order").value = state.order;
-  $("obj").value = state.obj;
-  $("budget").value = state.budget;
-  syncOrderEnabled();
-  $("autoCell").checked = !!state.autoCell;
-  $("freeStep").value = state.freeStep;
-  $("gap").checked = !!state.gap;
-  syncContainerFields();
-  renderRows();
-  updateSummary();
-}
-
-state = load();
-initUI();
-resize();
-resetView();
-rebuildScene();
-if(loadWarning) setMsg(loadWarning,"warn");
-</script>
+<script src="view3d.js"></script>
+<script src="app.js"></script>
 </body>
 </html>

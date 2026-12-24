@@ -8,7 +8,8 @@ const root=path.dirname(fileURLToPath(import.meta.url));
 const publicFiles=new Map([
   ['/', ['index.html','text/html; charset=utf-8']],
   ['/index.html', ['index.html','text/html; charset=utf-8']],
-  ['/packing-core.js', ['packing-core.js','text/javascript; charset=utf-8']],
+  ['/styles.css', ['styles.css','text/css; charset=utf-8']],
+  ...['packing-core.js','view3d.js','app.js'].map(f=>['/'+f,[f,'text/javascript; charset=utf-8']]),
 ]);
 export function createPreviewServer(){
   return http.createServer(async(req,res)=>{
