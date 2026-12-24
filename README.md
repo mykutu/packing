@@ -1,6 +1,6 @@
 # 3B Paketleme — Konteyner Yerleşim Optimizasyonu
 
-Sürüm: **2026.12.24.22.35**
+Sürüm: **2026.12.24.22.50**
 
 Kutu, silindir veya boru konteyner içine kutu, silindir, küre, koni ve boru parçalar yerleştirir. Türkçe arayüz, bağımlılıksız WebGL 3B görünümü, parça başına dönüş ve kütle ayarı, yerleşim planı, CSV ve JSON aktarımı içerir. Ölçüler **mm**, kütleler **kg/adet** cinsindendir.
 

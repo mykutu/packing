@@ -63,6 +63,7 @@ function createView(canvas, { onPick = () => {}, onDraw = () => {} } = {}){
     buffers = { face:gl.createBuffer(), edge:gl.createBuffer(), frame:gl.createBuffer() };
     pickTarget = null;
     gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL);
+    gl.enable(gl.POLYGON_OFFSET_FILL); gl.polygonOffset(1.5, 2);   // eğik yüzeylerde kenar çizgileri kesilmesin
     gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
     gl.clearColor(0.043, 0.063, 0.125, 1);
   }

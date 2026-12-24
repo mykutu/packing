@@ -24,10 +24,12 @@ button.primary:hover:not(:disabled){filter:brightness(1.1);color:#08243f}
 button.stop{background:var(--danger);border-color:var(--danger);color:#3a0808}
 button.stop:hover:not(:disabled){filter:brightness(1.1);color:#3a0808;border-color:var(--danger)}
 button.danger:hover:not(:disabled){border-color:var(--danger);color:var(--danger)}
-input,select{background:var(--field);color:var(--text);border:1px solid var(--edge);border-radius:6px;padding:5px 7px;font:inherit;width:100%;min-width:0}
+input,select{background:var(--field);color:var(--text);border:1px solid var(--edge);border-radius:6px;padding:5px 7px;min-height:32px;font:inherit;width:100%;min-width:0}
+select{appearance:none;-webkit-appearance:none;padding-right:24px;text-overflow:ellipsis;cursor:pointer;   /* her tarayıcıda aynı görünüm */
+  background:var(--field) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%239dacc9' stroke-width='1.6'/%3E%3C/svg%3E") no-repeat right 8px center}
 input:disabled,select:disabled{opacity:.55}
-input[type=color]{padding:1px;height:31px;cursor:pointer}
-input[type=range]{accent-color:var(--accent);padding:0;border:0;background:none}
+input[type=color]{padding:1px;height:32px;cursor:pointer}
+input[type=range]{accent-color:var(--accent);min-height:0;padding:0;border:0;background:none}
 input[aria-invalid=true]{border-color:var(--danger)}
 :focus-visible{outline:2px solid var(--accent);outline-offset:1px}
 
@@ -42,7 +44,7 @@ section{min-width:0}
 .f{display:flex;flex-direction:column;gap:3px;font-size:12px;color:var(--muted);min-width:0}
 .f input,.f select{font-size:14px}
 .chk{display:flex;align-items:center;gap:7px;color:var(--muted);font-size:13px;cursor:pointer;min-height:31px}
-.chk input{width:16px;height:16px;accent-color:var(--accent);flex:none}
+.chk input{width:16px;height:16px;min-height:0;accent-color:var(--accent);flex:none}
 details{margin-top:12px}
 summary{cursor:pointer;color:var(--muted);font-size:13px;margin-bottom:8px;width:max-content}
 

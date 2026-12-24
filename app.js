@@ -1,7 +1,7 @@
 "use strict";
 /* Arayüz. Bölümler: yardımcılar · durum ve geri alma · girdiler · arama · sonuç · olaylar */
 (() => {
-const VERSION = "2026.12.24.22.35";   // Yıl.Ay.Gün.Saat.Dakika
+const VERSION = "2026.12.24.22.50";   // Yıl.Ay.Gün.Saat.Dakika
 const STORE = "packing3d";
 const engine = createPackingEngine();
 const { SHAPES, PALETTE, bbox, volume, validateState } = engine;
